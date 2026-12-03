@@ -1,0 +1,15 @@
+{% extends "tiqueue/maxisys/base.html" %}
+{% load static %}
+
+{% block head %}<link rel="stylesheet" href="{% static '/style/helpdesk.css' %}?v=5">{% endblock %}
+
+{% block content %}
+{% include 'tiqueue/partials/helpdesk_panel_body.html' %}
+{% endblock %}
+
+{% block scripts %}
+{% if not data_error %}
+<script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
+<script src="{% static '/js/helpdeskPanel.js' %}?v=4"></script>
+{% endif %}
+{% endblock %}

@@ -96,7 +96,8 @@ o usuário, então mostra exatamente as telas que ele pode abrir.
             .map(function (item, index) {
                 return (
                     '<a class="cmx-palette-item' + (index === 0 ? " is-active" : "") +
-                    '" role="option" href="' + escapeHtml(item.url) + '">' +
+                    '" role="option" href="' + escapeHtml(item.url) + '"' +
+                    (item.app_switch ? ' data-app-switch="' + escapeHtml(item.app_switch) + '"' : "") + ">" +
                     '<span class="cmx-palette-item-label">' + escapeHtml(item.label) + "</span>" +
                     '<span class="cmx-palette-item-group">' + escapeHtml(item.group) + "</span></a>"
                 );
@@ -162,6 +163,13 @@ o usuário, então mostra exatamente as telas que ele pode abrir.
             highlight();
         } else if (event.key === "Enter" && visible.length) {
             event.preventDefault();
+            var chosen = results.querySelectorAll(".cmx-palette-item")[cursor];
+            if (visible[cursor].app_switch && chosen) {
+                /* Troca de área: fecha a busca e deixa o diálogo de confirmação decidir. */
+                close();
+                chosen.click();
+                return;
+            }
             window.location.href = visible[cursor].url;
         }
     });

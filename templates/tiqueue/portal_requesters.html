@@ -1,379 +1,287 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ConnectMX | Solicitantes do Portal</title>
-    <script src="{% static '/js/theme.js' %}"></script>
-    <link rel="stylesheet" href="{% static '/style/theme.css' %}">
-    <link rel="stylesheet" href="{% static '/style/mainQueue.css' %}">
-    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=11">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    {% include 'partials/maxisys_head.html' %}
-</head>
-<body class="support-portal-body support-admin-queue-body">
-    {% include 'partials/sidebar.html' %}
+{% extends 'tiqueue/portal_params_base.html' %}
+{% block title %}Solicitantes{% endblock %}
+{% block heading %}Solicitantes{% endblock %}
+{% block subheading %}Quem pode abrir chamado: colaboradores, setores e o acesso de cada um ao portal.{% endblock %}
 
-    <div class="queue_main support-admin-page support-admin-queue-page">
-        {% include 'tiqueue/partials/portal_admin_nav.html' %}
+{% block notices %}
+    {% if sector_created_flag %}<div class="hp-notice" role="status">Setor cadastrado.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if sector_updated_flag %}<div class="hp-notice" role="status">Setor atualizado.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if sector_toggled_flag %}<div class="hp-notice" role="status">Situação do setor atualizada. O acesso dos colaboradores dele acompanha.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if collaborator_created_flag %}<div class="hp-notice" role="status">Colaborador cadastrado.{% if new_access_for %} Defina agora o login dele no portal.{% endif %}<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if collaborator_updated_flag %}<div class="hp-notice" role="status">Colaborador atualizado.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if collaborator_toggled_flag %}<div class="hp-notice" role="status">Situação do colaborador atualizada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if account_created_flag %}<div class="hp-notice" role="status">Acesso ao portal criado.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if account_updated_flag %}<div class="hp-notice" role="status">Acesso ao portal atualizado.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if account_toggled_flag %}<div class="hp-notice" role="status">Situação do acesso atualizada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+{% endblock %}
 
-        {% if access_denied_message %}
-            <div class="queue-banner queue-banner-danger">{{ access_denied_message }}</div>
-        {% endif %}
-        {% if sector_created_flag %}
-            <div class="support-banner is-success">Setor cadastrado com sucesso.</div>
-        {% endif %}
-        {% if sector_updated_flag %}
-            <div class="support-banner is-success">Setor atualizado com sucesso.</div>
-        {% endif %}
-        {% if sector_toggled_flag %}
-            <div class="support-banner is-success">Status do setor atualizado com sucesso.</div>
-        {% endif %}
-        {% if collaborator_created_flag %}
-            <div class="support-banner is-success">Colaborador cadastrado com sucesso.</div>
-        {% endif %}
-        {% if collaborator_updated_flag %}
-            <div class="support-banner is-success">Colaborador atualizado com sucesso.</div>
-        {% endif %}
-        {% if collaborator_toggled_flag %}
-            <div class="support-banner is-success">Status do colaborador atualizado com sucesso.</div>
-        {% endif %}
-        {% if account_created_flag %}
-            <div class="support-banner is-success">Usu&aacute;rio do portal criado com sucesso.</div>
-        {% endif %}
-        {% if account_updated_flag %}
-            <div class="support-banner is-success">Usu&aacute;rio do portal atualizado com sucesso.</div>
-        {% endif %}
-        {% if account_toggled_flag %}
-            <div class="support-banner is-success">Status do acesso do portal atualizado com sucesso.</div>
-        {% endif %}
+{% block content %}
+{% url 'portalRequesterAdminPage' as page_url %}
+<nav class="hp-tabs hp-views" data-hp-views="solicitantes"{% if active_view %} data-initial="{{ active_view }}"{% endif %} role="tablist" aria-label="Cadastros">
+    <button type="button" class="hp-tab is-active" data-hp-view="solicitantes" aria-controls="hpViewPeople" role="tab">Colaboradores <span>{{ summary.collaborators }}</span></button>
+    <button type="button" class="hp-tab" data-hp-view="setores" aria-controls="hpViewSectors" role="tab">Setores <span>{{ summary.sectors }}</span></button>
+</nav>
 
-        {% if can_manage %}
-            <section class="queue-dashboard support-pending-dashboard">
-                <article class="queue-dashboard-card support-pending-metric is-highlight">
-                    <span class="queue-dashboard-label">Setores</span>
-                    <strong class="queue-dashboard-value">{{ summary.active_sectors }}/{{ summary.sectors }}</strong>
-                </article>
-                <article class="queue-dashboard-card support-pending-metric">
-                    <span class="queue-dashboard-label">Colaboradores</span>
-                    <strong class="queue-dashboard-value">{{ summary.active_collaborators }}/{{ summary.collaborators }}</strong>
-                </article>
-                <article class="queue-dashboard-card support-pending-metric">
-                    <span class="queue-dashboard-label">Acessos ativos</span>
-                    <strong class="queue-dashboard-value">{{ summary.active_accounts }}</strong>
-                </article>
-                <article class="queue-dashboard-card support-pending-metric">
-                    <span class="queue-dashboard-label">Usu&aacute;rios portal</span>
-                    <strong class="queue-dashboard-value">{{ summary.accounts }}</strong>
-                </article>
-            </section>
-
-            <section id="portal-requester-sector-form" class="support-card support-admin-section">
-                <div class="support-card-head">
-                    <div>
-                        <span class="support-kicker">Passo 1</span>
-                        <h2>{% if editing_sector %}Editar setor{% else %}Cadastrar setor{% endif %}</h2>
-                    </div>
-                    {% if editing_sector %}
-                        <a href="{% url 'portalRequesterAdminPage' %}#portal-requester-sector-form" class="support-btn support-btn-secondary">Cancelar edi&ccedil;&atilde;o</a>
-                    {% endif %}
-                </div>
-
-                <form method="POST" class="support-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="form_type" value="{% if editing_sector %}update_sector{% else %}create_sector{% endif %}">
-                    {% if editing_sector %}
-                        <input type="hidden" name="sector_id" value="{{ editing_sector.id }}">
-                    {% endif %}
-                    <div class="support-form-grid">
-                        <div class="support-field">
-                            <label for="{{ sector_form.name.id_for_label }}">{{ sector_form.name.label }}</label>
-                            {{ sector_form.name }}
-                            {% if sector_form.name.errors %}<div class="support-field-error">{{ sector_form.name.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <label class="support-inline-checkbox">
-                            {{ sector_form.is_active }}
-                            <span>{{ sector_form.is_active.label }}</span>
-                        </label>
-                        <div class="support-field support-field-span-2">
-                            <label for="{{ sector_form.description.id_for_label }}">{{ sector_form.description.label }}</label>
-                            {{ sector_form.description }}
-                            {% if sector_form.description.errors %}<div class="support-field-error">{{ sector_form.description.errors|join:", " }}</div>{% endif %}
-                        </div>
-                    </div>
-                    <div class="support-form-actions">
-                        <button type="submit" class="queue-primary-btn">{% if editing_sector %}Salvar setor{% else %}Adicionar setor{% endif %}</button>
-                    </div>
-                </form>
-            </section>
-
-            {% if sectors %}
-                <section class="support-card support-admin-section">
-                    <div class="support-card-head">
-                        <div>
-                            <span class="support-kicker">Estrutura</span>
-                            <h2>Setores cadastrados</h2>
-                        </div>
-                    </div>
-                    <section class="support-card-list">
-                        {% for sector in sectors %}
-                            <article class="support-config-card{% if editing_sector and editing_sector.id == sector.id %} is-active-edit{% endif %}">
-                                <div class="support-config-card-head">
-                                    <strong>{{ sector.name }}</strong>
-                                    <span class="support-chip {% if sector.is_active %}is-completed{% else %}is-cancelled{% endif %}">
-                                        {% if sector.is_active %}Ativo{% else %}Inativo{% endif %}
-                                    </span>
-                                </div>
-                                <p>{{ sector.description|default:"Sem descri&ccedil;&atilde;o adicional." }}</p>
-                                <div class="support-config-card-stats">
-                                    <span>{{ sector.collaborator_total }} colaborador(es)</span>
-                                    <span>{{ sector.active_collaborator_total }} ativo(s)</span>
-                                </div>
-                                <div class="support-config-card-actions">
-                                    <a href="{% url 'portalRequesterAdminPage' %}?edit_sector={{ sector.id }}#portal-requester-sector-form" class="support-btn support-btn-secondary">Editar</a>
-                                    <form method="POST" class="support-inline-form">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="form_type" value="toggle_sector">
-                                        <input type="hidden" name="sector_id" value="{{ sector.id }}">
-                                        <button type="submit" class="support-btn support-btn-secondary">
-                                            {% if sector.is_active %}Desativar{% else %}Reativar{% endif %}
-                                        </button>
-                                    </form>
-                                </div>
-                            </article>
-                        {% endfor %}
-                    </section>
-                </section>
-            {% endif %}
-
-            <section id="portal-requester-collaborator-form" class="support-card support-admin-section">
-                <div class="support-card-head">
-                    <div>
-                        <span class="support-kicker">Passo 2</span>
-                        <h2>{% if editing_collaborator %}Editar colaborador{% else %}Cadastrar colaborador{% endif %}</h2>
-                    </div>
-                    {% if editing_collaborator %}
-                        <a href="{% url 'portalRequesterAdminPage' %}#portal-requester-collaborator-form" class="support-btn support-btn-secondary">Cancelar edi&ccedil;&atilde;o</a>
-                    {% endif %}
-                </div>
-
-                <form method="POST" class="support-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="form_type" value="{% if editing_collaborator %}update_collaborator{% else %}create_collaborator{% endif %}">
-                    {% if editing_collaborator %}
-                        <input type="hidden" name="collaborator_id" value="{{ editing_collaborator.id }}">
-                    {% endif %}
-                    <div class="support-form-grid">
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.company.id_for_label }}">{{ collaborator_form.company.label }}</label>
-                            {{ collaborator_form.company }}
-                            {% if collaborator_form.company.disabled %}
-                                <small>Fixada no cadastro — para trocar, desative este colaborador e cadastre outro.</small>
-                            {% endif %}
-                            {% if collaborator_form.company.errors %}<div class="support-field-error">{{ collaborator_form.company.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.sector.id_for_label }}">{{ collaborator_form.sector.label }}</label>
-                            {{ collaborator_form.sector }}
-                            {% if collaborator_form.sector.errors %}<div class="support-field-error">{{ collaborator_form.sector.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.full_name.id_for_label }}">{{ collaborator_form.full_name.label }}</label>
-                            {{ collaborator_form.full_name }}
-                            {% if collaborator_form.full_name.errors %}<div class="support-field-error">{{ collaborator_form.full_name.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.registration_code.id_for_label }}">{{ collaborator_form.registration_code.label }}</label>
-                            {{ collaborator_form.registration_code }}
-                            {% if collaborator_form.registration_code.errors %}<div class="support-field-error">{{ collaborator_form.registration_code.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.email.id_for_label }}">{{ collaborator_form.email.label }}</label>
-                            {{ collaborator_form.email }}
-                            {% if collaborator_form.email.errors %}<div class="support-field-error">{{ collaborator_form.email.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.role_title.id_for_label }}">{{ collaborator_form.role_title.label }}</label>
-                            {{ collaborator_form.role_title }}
-                            {% if collaborator_form.role_title.errors %}<div class="support-field-error">{{ collaborator_form.role_title.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ collaborator_form.phone.id_for_label }}">{{ collaborator_form.phone.label }}</label>
-                            {{ collaborator_form.phone }}
-                            {% if collaborator_form.phone.errors %}<div class="support-field-error">{{ collaborator_form.phone.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field support-field-span-2">
-                            <label for="{{ collaborator_form.notes.id_for_label }}">{{ collaborator_form.notes.label }}</label>
-                            {{ collaborator_form.notes }}
-                            {% if collaborator_form.notes.errors %}<div class="support-field-error">{{ collaborator_form.notes.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <label class="support-inline-checkbox support-field-span-2">
-                            {{ collaborator_form.is_active }}
-                            <span>{{ collaborator_form.is_active.label }}</span>
-                        </label>
-                    </div>
-                    <div class="support-form-actions">
-                        <button type="submit" class="queue-primary-btn">{% if editing_collaborator %}Salvar colaborador{% else %}Adicionar colaborador{% endif %}</button>
-                    </div>
-                </form>
-            </section>
-
-            {% if collaborators %}
-                <section class="support-card support-admin-section">
-                    <div class="support-card-head">
-                        <div>
-                            <span class="support-kicker">Solicitantes</span>
-                            <h2>Colaboradores cadastrados</h2>
-                        </div>
-                    </div>
-                    <section class="support-card-list">
-                        {% for collaborator in collaborators %}
-                            <article class="support-config-card{% if editing_collaborator and editing_collaborator.id == collaborator.id %} is-active-edit{% endif %}">
-                                <div class="support-config-card-head">
-                                    <strong>{{ collaborator.full_name }}</strong>
-                                    <span class="support-chip {% if collaborator.is_active %}is-completed{% else %}is-cancelled{% endif %}">
-                                        {% if collaborator.is_active %}Ativo{% else %}Inativo{% endif %}
-                                    </span>
-                                </div>
-                                <div class="support-inline-pills">
-                                    {% if collaborator.company %}
-                                        <span class="support-meta-pill">{{ collaborator.company.name }}</span>
-                                    {% else %}
-                                        <span class="support-chip is-cancelled">Sem empresa</span>
-                                    {% endif %}
-                                    <span class="support-meta-pill">{{ collaborator.sector.name }}</span>
-                                    <span class="support-meta-pill">Matr&iacute;cula {{ collaborator.registration_code }}</span>
-                                    {% if collaborator.role_title %}<span class="support-meta-pill">{{ collaborator.role_title }}</span>{% endif %}
-                                    {% if collaborator.access_enabled %}
-                                        <span class="support-chip is-assumed">Acesso habilitado</span>
-                                    {% elif collaborator.account %}
-                                        <span class="support-chip is-pending">Aguardando ativa&ccedil;&atilde;o</span>
-                                    {% else %}
-                                        <span class="support-chip is-soft-neutral">Sem usu&aacute;rio</span>
-                                    {% endif %}
-                                </div>
-                                <p>
-                                    {{ collaborator.email }}
-                                    {% if collaborator.phone %} · {{ collaborator.phone }}{% endif %}
-                                </p>
-                                {% if collaborator.notes %}
-                                    <p>{{ collaborator.notes }}</p>
-                                {% endif %}
-                                <div class="support-config-card-actions">
-                                    <a href="{% url 'portalRequesterAdminPage' %}?edit_collaborator={{ collaborator.id }}#portal-requester-collaborator-form" class="support-btn support-btn-secondary">Editar</a>
-                                    <form method="POST" class="support-inline-form">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="form_type" value="toggle_collaborator">
-                                        <input type="hidden" name="collaborator_id" value="{{ collaborator.id }}">
-                                        <button type="submit" class="support-btn support-btn-secondary">
-                                            {% if collaborator.is_active %}Desativar{% else %}Reativar{% endif %}
-                                        </button>
-                                    </form>
-                                </div>
-                            </article>
-                        {% endfor %}
-                    </section>
-                </section>
-            {% endif %}
-
-            <section id="portal-requester-account-form" class="support-card support-admin-section">
-                <div class="support-card-head">
-                    <div>
-                        <span class="support-kicker">Passo 3</span>
-                        <h2>{% if editing_account %}Editar usu&aacute;rio do portal{% else %}Criar usu&aacute;rio do portal{% endif %}</h2>
-                    </div>
-                    {% if editing_account %}
-                        <a href="{% url 'portalRequesterAdminPage' %}#portal-requester-account-form" class="support-btn support-btn-secondary">Cancelar edi&ccedil;&atilde;o</a>
-                    {% endif %}
-                </div>
-
-                <div class="support-banner">
-                    Nome, e-mail e matr&iacute;cula s&atilde;o herdados do colaborador selecionado. Aqui voc&ecirc; define apenas o login, a senha e se o acesso ao portal de TI est&aacute; ativo.
-                </div>
-
-                <form method="POST" class="support-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="form_type" value="{% if editing_account %}update_account{% else %}create_account{% endif %}">
-                    {% if editing_account %}
-                        <input type="hidden" name="account_id" value="{{ editing_account.id }}">
-                    {% endif %}
-                    <div class="support-form-grid">
-                        <div class="support-field">
-                            <label for="{{ account_form.collaborator.id_for_label }}">{{ account_form.collaborator.label }}</label>
-                            {{ account_form.collaborator }}
-                            {% if account_form.collaborator.errors %}<div class="support-field-error">{{ account_form.collaborator.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ account_form.username.id_for_label }}">{{ account_form.username.label }}</label>
-                            {{ account_form.username }}
-                            {% if account_form.username.errors %}<div class="support-field-error">{{ account_form.username.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ account_form.password.id_for_label }}">{{ account_form.password.label }}</label>
-                            {{ account_form.password }}
-                            {% if account_form.password.errors %}<div class="support-field-error">{{ account_form.password.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <label class="support-inline-checkbox">
-                            {{ account_form.is_active }}
-                            <span>{{ account_form.is_active.label }}</span>
-                        </label>
-                    </div>
-                    <div class="support-form-actions">
-                        <button type="submit" class="queue-primary-btn">{% if editing_account %}Salvar usu&aacute;rio{% else %}Criar usu&aacute;rio{% endif %}</button>
-                    </div>
-                </form>
-            </section>
-
-            {% if accounts %}
-                <section class="support-card support-admin-section">
-                    <div class="support-card-head">
-                        <div>
-                            <span class="support-kicker">Acessos</span>
-                            <h2>Usu&aacute;rios aptos a abrir demandas</h2>
-                        </div>
-                    </div>
-                    <section class="support-card-list">
-                        {% for account in accounts %}
-                            <article class="support-config-card{% if editing_account and editing_account.id == account.id %} is-active-edit{% endif %}">
-                                <div class="support-config-card-head">
-                                    <strong>{{ account.collaborator.full_name }}</strong>
-                                    <span class="support-chip {% if account.is_active and account.collaborator.is_active and account.collaborator.sector.is_active %}is-completed{% else %}is-cancelled{% endif %}">
-                                        {% if account.is_active and account.collaborator.is_active and account.collaborator.sector.is_active %}Liberado{% else %}Bloqueado{% endif %}
-                                    </span>
-                                </div>
-                                <div class="support-inline-pills">
-                                    <span class="support-meta-pill">{{ account.collaborator.sector.name }}</span>
-                                    <span class="support-meta-pill">Login {{ account.user.username }}</span>
-                                    <span class="support-meta-pill">Matr&iacute;cula {{ account.user.userId }}</span>
-                                </div>
-                                <div class="support-config-card-stats">
-                                    <span>{{ account.user.email }}</span>
-                                    <span>{% if account.created_by %}Criado por {{ account.created_by.nameUser|default:account.created_by.username }}{% else %}Criado pelo sistema{% endif %}</span>
-                                    <span>Atualizado em {{ account.updated_at|date:"d/m/Y H:i" }}</span>
-                                </div>
-                                <div class="support-config-card-actions">
-                                    <a href="{% url 'portalRequesterAdminPage' %}?edit_account={{ account.id }}#portal-requester-account-form" class="support-btn support-btn-secondary">Editar</a>
-                                    <form method="POST" class="support-inline-form">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="form_type" value="toggle_account">
-                                        <input type="hidden" name="account_id" value="{{ account.id }}">
-                                        <button type="submit" class="support-btn support-btn-secondary">
-                                            {% if account.is_active %}Desativar{% else %}Reativar{% endif %}
-                                        </button>
-                                    </form>
-                                </div>
-                            </article>
-                        {% endfor %}
-                    </section>
-                </section>
-            {% else %}
-                <div class="support-empty compact">
-                    <strong>Nenhum usu&aacute;rio do portal configurado</strong>
-                    <span>Depois de cadastrar setor e colaborador, crie o acesso que permitir&aacute; abrir demandas para o TI.</span>
-                </div>
-            {% endif %}
-        {% endif %}
+<section class="hp-card" id="hpViewPeople" data-hp-list="colaboradores" role="tabpanel">
+    {% include 'tiqueue/partials/params_status_tabs.html' %}
+    <div class="hp-toolbar">
+        {% include 'tiqueue/partials/params_search.html' with placeholder="Buscar por nome, e-mail, matrícula ou login" %}
+        <select class="hp-select" data-hp-filter="setor" aria-label="Filtrar por setor">
+            <option value="">Todos os setores</option>
+            {% for sector in sectors %}<option value="{{ sector.pk }}">{{ sector.name }}</option>{% endfor %}
+        </select>
+        <select class="hp-select" data-hp-filter="empresa" aria-label="Filtrar por empresa">
+            <option value="">Todas as empresas</option>
+            {% for company in company_options %}<option value="{{ company.pk }}">{{ company.name }}</option>{% endfor %}
+        </select>
+        <select class="hp-select" data-hp-filter="acesso" aria-label="Filtrar por acesso ao portal">
+            <option value="">Qualquer acesso</option>
+            <option value="liberado">Acesso liberado</option>
+            <option value="bloqueado">Acesso bloqueado</option>
+            <option value="sem">Sem acesso</option>
+        </select>
+        <span class="hp-count" data-hp-count></span>
+        <a class="hp-btn" href="{{ page_url }}?novo=colaborador" data-hp-open="hpDrawerPerson"><svg aria-hidden="true"><use href="#hp-i-plus"/></svg>Novo colaborador</a>
     </div>
-</body>
-</html>
+
+    {% if collaborators %}
+        <div class="hp-table-wrap">
+            <table class="hp-table">
+                <thead>
+                    <tr>
+                        <th>Colaborador</th>
+                        <th>Matrícula</th>
+                        <th>Setor</th>
+                        <th class="hp-hide-sm">Empresa</th>
+                        <th>Acesso ao portal</th>
+                        <th>Situação</th>
+                        <th aria-label="Ações"></th>
+                    </tr>
+                </thead>
+                <tbody>{% spaceless %}
+                    {% for person in collaborators %}
+                        <tr data-hp-row data-id="c{{ person.pk }}" tabindex="0"
+                            data-status="{{ person.is_active|yesno:'ativo,inativo' }}"
+                            data-f-setor="{{ person.sector_id }}"
+                            data-f-empresa="{{ person.company_id|default:'' }}"
+                            data-f-acesso="{% if person.access_enabled %}liberado{% elif person.account %}bloqueado{% else %}sem{% endif %}"
+                            data-search="{{ person.full_name }} {{ person.email }} {{ person.registration_code }} {{ person.role_title|default:'' }} {{ person.phone|default:'' }} {{ person.sector.name }} {{ person.company.name|default:'' }} {% if person.account %}{{ person.account.user.username }}{% endif %}"
+                            data-href="{{ page_url }}?edit_collaborator={{ person.pk }}"
+                            class="{% if not person.is_active %}is-inactive{% endif %}{% if editing_collaborator.pk == person.pk %} is-editing{% endif %}">
+                            <td>
+                                <span class="hp-name">{{ person.full_name }}</span>
+                                <span class="hp-sub">{{ person.email }}{% if person.role_title %} · {{ person.role_title }}{% endif %}</span>
+                            </td>
+                            <td><span class="hp-mono">{{ person.registration_code }}</span></td>
+                            <td class="hp-nowrap">{{ person.sector.name }}{% if not person.sector.is_active %} <span class="hp-chip is-off">inativo</span>{% endif %}</td>
+                            <td class="hp-hide-sm hp-nowrap">{{ person.company.name|default:"—" }}</td>
+                            <td>
+                                {% if person.account %}
+                                    <span class="hp-chips">
+                                        <span class="hp-mono">{{ person.account.user.username }}</span>
+                                        {% if person.access_enabled %}<span class="hp-chip is-on">Liberado</span>{% else %}<span class="hp-chip is-off">Bloqueado</span>{% endif %}
+                                    </span>
+                                {% else %}
+                                    <span class="hp-chip">Sem acesso</span>
+                                {% endif %}
+                            </td>
+                            <td><span class="hp-chip {% if person.is_active %}is-on{% else %}is-off{% endif %}">{{ person.is_active|yesno:"Ativo,Inativo" }}</span></td>
+                            <td class="hp-actions">
+                                <a class="hp-icon-btn" href="{{ page_url }}?edit_collaborator={{ person.pk }}" title="Editar colaborador" aria-label="Editar {{ person.full_name }}"><svg><use href="#hp-i-edit"/></svg></a>
+                                {% if person.account %}
+                                    <a class="hp-icon-btn" href="{{ page_url }}?edit_account={{ person.account.pk }}" title="Editar acesso ao portal" aria-label="Editar acesso de {{ person.full_name }}"><svg><use href="#hp-i-key"/></svg></a>
+                                {% else %}
+                                    <a class="hp-icon-btn" href="{{ page_url }}?novo_acesso={{ person.pk }}" title="Criar acesso ao portal" aria-label="Criar acesso para {{ person.full_name }}"><svg><use href="#hp-i-key"/></svg></a>
+                                {% endif %}
+                                {% include 'tiqueue/partials/params_toggle.html' with form_type="toggle_collaborator" id_name="collaborator_id" id_value=person.pk is_active=person.is_active confirm="Desativar o colaborador também bloqueia o acesso dele ao portal." %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    <tr class="hp-empty-row" data-hp-empty hidden><td colspan="7">Nenhum colaborador com esses filtros.</td></tr>
+                {% endspaceless %}</tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="hp-empty">
+            <strong>Nenhum colaborador cadastrado</strong>
+            <span>Cadastre o setor e depois os colaboradores que vão abrir chamado.</span>
+        </div>
+    {% endif %}
+</section>
+
+<section class="hp-card" id="hpViewSectors" data-hp-list="setores" role="tabpanel" hidden>
+    {% include 'tiqueue/partials/params_status_tabs.html' %}
+    <div class="hp-toolbar">
+        {% include 'tiqueue/partials/params_search.html' with placeholder="Buscar setor" %}
+        <span class="hp-count" data-hp-count></span>
+        <a class="hp-btn" href="{{ page_url }}?novo=setor" data-hp-open="hpDrawerSector"><svg aria-hidden="true"><use href="#hp-i-plus"/></svg>Novo setor</a>
+    </div>
+
+    {% if sectors %}
+        <div class="hp-table-wrap">
+            <table class="hp-table">
+                <thead>
+                    <tr>
+                        <th>Setor</th>
+                        <th class="hp-num">Colaboradores ativos</th>
+                        <th>Situação</th>
+                        <th aria-label="Ações"></th>
+                    </tr>
+                </thead>
+                <tbody>{% spaceless %}
+                    {% for sector in sectors %}
+                        <tr data-hp-row data-id="s{{ sector.pk }}" tabindex="0"
+                            data-status="{{ sector.is_active|yesno:'ativo,inativo' }}"
+                            data-search="{{ sector.name }} {{ sector.description|default:'' }}"
+                            data-href="{{ page_url }}?edit_sector={{ sector.pk }}"
+                            class="{% if not sector.is_active %}is-inactive{% endif %}{% if editing_sector.pk == sector.pk %} is-editing{% endif %}">
+                            <td>
+                                <span class="hp-name">{{ sector.name }}</span>
+                                {% if sector.description %}<span class="hp-sub">{{ sector.description }}</span>{% endif %}
+                            </td>
+                            <td class="hp-num">{{ sector.active_collaborator_total }} <span class="hp-dash">/ {{ sector.collaborator_total }}</span></td>
+                            <td><span class="hp-chip {% if sector.is_active %}is-on{% else %}is-off{% endif %}">{{ sector.is_active|yesno:"Ativo,Inativo" }}</span></td>
+                            <td class="hp-actions">
+                                <a class="hp-icon-btn" href="{{ page_url }}?edit_sector={{ sector.pk }}" title="Editar" aria-label="Editar {{ sector.name }}"><svg><use href="#hp-i-edit"/></svg></a>
+                                {% include 'tiqueue/partials/params_toggle.html' with form_type="toggle_sector" id_name="sector_id" id_value=sector.pk is_active=sector.is_active confirm="Desativar o setor bloqueia o acesso ao portal de todos os colaboradores dele." %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    <tr class="hp-empty-row" data-hp-empty hidden><td colspan="4">Nenhum setor com esses filtros.</td></tr>
+                {% endspaceless %}</tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="hp-empty">
+            <strong>Nenhum setor cadastrado</strong>
+            <span>O setor é o primeiro passo: todo colaborador pertence a um.</span>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block drawers %}
+{% url 'portalRequesterAdminPage' as page_url %}
+
+{# ------------------------------------------------------------ colaborador #}
+<aside class="hp-drawer" id="hpDrawerPerson" role="dialog" aria-modal="true" aria-labelledby="hpDrawerPersonTitle"
+       data-mode="{% if editing_collaborator %}edit{% else %}create{% endif %}" data-clean-url="{{ page_url }}"
+       {% if editing_collaborator or collaborator_form.errors or start_new == 'colaborador' %}data-open{% endif %} hidden>
+    <div class="hp-drawer-head">
+        <div>
+            <small>Colaborador</small>
+            <h2 id="hpDrawerPersonTitle">{% if editing_collaborator %}{{ editing_collaborator.full_name }}{% else %}Novo colaborador{% endif %}</h2>
+            {% if not editing_collaborator %}<p>Depois de salvar, você já define o login dele no portal.</p>{% endif %}
+        </div>
+        <button type="button" class="hp-icon-btn" data-hp-close aria-label="Fechar"><svg><use href="#hp-i-close"/></svg></button>
+    </div>
+    <form method="POST" action="{{ page_url }}{% if editing_collaborator %}?edit_collaborator={{ editing_collaborator.pk }}{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="{% if editing_collaborator %}update_collaborator{% else %}create_collaborator{% endif %}">
+        {% if editing_collaborator %}<input type="hidden" name="collaborator_id" value="{{ editing_collaborator.pk }}">{% endif %}
+        <div class="hp-drawer-body">
+            {% if collaborator_form.non_field_errors %}<div class="hp-notice is-danger">{{ collaborator_form.non_field_errors|join:" " }}</div>{% endif %}
+            <div class="hd-form-grid">
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.full_name wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.email %}
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.registration_code %}
+                {% if collaborator_form.company.field.disabled %}
+                    {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.company help="A empresa não muda depois de definida." %}
+                {% else %}
+                    {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.company %}
+                {% endif %}
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.sector %}
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.role_title %}
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.phone %}
+                {% include 'tiqueue/partials/params_field.html' with field=collaborator_form.notes wide=True %}
+                {% include 'tiqueue/partials/params_check.html' with field=collaborator_form.is_active %}
+            </div>
+
+            {% if editing_collaborator %}
+                <div class="hp-drawer-section">
+                    <h3>Acesso ao portal</h3>
+                    {% with account=editing_collaborator.portal_account %}
+                        {% if account %}
+                            <p>Login <span class="hp-mono">{{ account.user.username }}</span> · {% if account.is_active and editing_collaborator.is_active and editing_collaborator.sector.is_active %}liberado{% else %}bloqueado{% endif %}</p>
+                            <a class="hp-btn is-ghost" href="{{ page_url }}?edit_account={{ account.pk }}"><svg aria-hidden="true"><use href="#hp-i-key"/></svg>Editar acesso</a>
+                        {% else %}
+                            <p>Este colaborador ainda não entra no portal.</p>
+                            <a class="hp-btn is-ghost" href="{{ page_url }}?novo_acesso={{ editing_collaborator.pk }}"><svg aria-hidden="true"><use href="#hp-i-key"/></svg>Criar acesso</a>
+                        {% endif %}
+                    {% endwith %}
+                </div>
+            {% endif %}
+        </div>
+        <div class="hp-drawer-foot">
+            <button type="button" class="hp-btn is-ghost" data-hp-close>Cancelar</button>
+            <button type="submit" class="hp-btn" data-busy-label="Salvando…">{% if editing_collaborator %}Salvar alterações{% else %}Cadastrar colaborador{% endif %}</button>
+        </div>
+    </form>
+</aside>
+
+{# ------------------------------------------------------- acesso ao portal #}
+<aside class="hp-drawer" id="hpDrawerAccess" role="dialog" aria-modal="true" aria-labelledby="hpDrawerAccessTitle"
+       data-mode="{% if editing_account %}edit{% else %}create{% endif %}" data-clean-url="{{ page_url }}"
+       {% if editing_account or new_access_for or account_form.errors or start_new == 'acesso' %}data-open{% endif %} hidden>
+    <div class="hp-drawer-head">
+        <div>
+            <small>Acesso ao portal</small>
+            <h2 id="hpDrawerAccessTitle">{% if editing_account %}{{ editing_account.collaborator.full_name }}{% elif new_access_for %}{{ new_access_for.full_name }}{% else %}Novo acesso{% endif %}</h2>
+            <p>Nome, e-mail e matrícula vêm do cadastro do colaborador.</p>
+        </div>
+        <button type="button" class="hp-icon-btn" data-hp-close aria-label="Fechar"><svg><use href="#hp-i-close"/></svg></button>
+    </div>
+    <form method="POST" action="{{ page_url }}{% if editing_account %}?edit_account={{ editing_account.pk }}{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="{% if editing_account %}update_account{% else %}create_account{% endif %}">
+        {% if editing_account %}<input type="hidden" name="account_id" value="{{ editing_account.pk }}">{% endif %}
+        <div class="hp-drawer-body">
+            {% if account_form.non_field_errors %}<div class="hp-notice is-danger">{{ account_form.non_field_errors|join:" " }}</div>{% endif %}
+            <div class="hd-form-grid">
+                {% include 'tiqueue/partials/params_field.html' with field=account_form.collaborator wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=account_form.username %}
+                {% if editing_account %}
+                    {% include 'tiqueue/partials/params_field.html' with field=account_form.password help="Deixe em branco para manter a senha atual." %}
+                {% else %}
+                    {% include 'tiqueue/partials/params_field.html' with field=account_form.password help="Senha inicial do login." %}
+                {% endif %}
+                {% include 'tiqueue/partials/params_check.html' with field=account_form.is_active help="Com o colaborador e o setor ativos, o login passa a entrar no portal." %}
+            </div>
+        </div>
+        <div class="hp-drawer-foot">
+            <button type="button" class="hp-btn is-ghost" data-hp-close>Cancelar</button>
+            <button type="submit" class="hp-btn" data-busy-label="Salvando…">{% if editing_account %}Salvar acesso{% else %}Criar acesso{% endif %}</button>
+        </div>
+    </form>
+</aside>
+
+{# ------------------------------------------------------------------ setor #}
+<aside class="hp-drawer" id="hpDrawerSector" role="dialog" aria-modal="true" aria-labelledby="hpDrawerSectorTitle"
+       data-mode="{% if editing_sector %}edit{% else %}create{% endif %}" data-clean-url="{{ page_url }}"
+       {% if editing_sector or sector_form.errors or start_new == 'setor' %}data-open{% endif %} hidden>
+    <div class="hp-drawer-head">
+        <div>
+            <small>Setor</small>
+            <h2 id="hpDrawerSectorTitle">{% if editing_sector %}{{ editing_sector.name }}{% else %}Novo setor{% endif %}</h2>
+        </div>
+        <button type="button" class="hp-icon-btn" data-hp-close aria-label="Fechar"><svg><use href="#hp-i-close"/></svg></button>
+    </div>
+    <form method="POST" action="{{ page_url }}{% if editing_sector %}?edit_sector={{ editing_sector.pk }}{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="{% if editing_sector %}update_sector{% else %}create_sector{% endif %}">
+        {% if editing_sector %}<input type="hidden" name="sector_id" value="{{ editing_sector.pk }}">{% endif %}
+        <div class="hp-drawer-body">
+            {% if sector_form.non_field_errors %}<div class="hp-notice is-danger">{{ sector_form.non_field_errors|join:" " }}</div>{% endif %}
+            <div class="hd-form-grid">
+                {% include 'tiqueue/partials/params_field.html' with field=sector_form.name wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=sector_form.description wide=True %}
+                {% include 'tiqueue/partials/params_check.html' with field=sector_form.is_active help="Setor inativo bloqueia o acesso ao portal de todos os colaboradores dele." %}
+            </div>
+        </div>
+        <div class="hp-drawer-foot">
+            <button type="button" class="hp-btn is-ghost" data-hp-close>Cancelar</button>
+            <button type="submit" class="hp-btn" data-busy-label="Salvando…">{% if editing_sector %}Salvar alterações{% else %}Cadastrar setor{% endif %}</button>
+        </div>
+    </form>
+</aside>
+{% endblock %}

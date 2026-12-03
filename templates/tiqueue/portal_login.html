@@ -7,7 +7,7 @@
     <title>Portal de Chamados | Entrar</title>
     <script src="{% static '/js/theme.js' %}"></script>
     <link rel="stylesheet" href="{% static '/style/theme.css' %}">
-    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=11">
+    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=12">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     {% include 'partials/maxisys_head.html' %}
 </head>
@@ -68,10 +68,38 @@
         <section class="portallogin-panel">
             <div class="portallogin-card">
                 <div class="portallogin-card-head">
-                    <span class="portallogin-kicker">Acesso do solicitante</span>
-                    <h2>Entrar no portal</h2>
-                    <p>Use as credenciais fornecidas pela equipe de TI.</p>
+                    <span class="portallogin-kicker">Acesso corporativo</span>
+                    <h2>Bem-vindo</h2>
+                    {% if google_enabled %}
+                        <p>Entre com sua conta Google da Maxiplast para continuar.</p>
+                    {% else %}
+                        <p>Use as credenciais fornecidas pela equipe de TI.</p>
+                    {% endif %}
                 </div>
+
+                {% if google_error %}
+                    <div class="portallogin-alert is-danger" role="alert">
+                        {{ google_error }}
+                    </div>
+                {% endif %}
+
+                {% if google_enabled %}
+                    <a class="portallogin-google" href="{% url 'googleLoginStart' %}?origem=portal{% if next_url %}&amp;next={{ next_url|urlencode }}{% endif %}">
+                        <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+                        <span>Entrar com Google</span>
+                    </a>
+
+                    <div class="portallogin-divider"></div>
+
+                    <p class="portallogin-hint">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+                        Google: s&oacute; contas <strong>@maxiplast.com.br</strong>
+                    </p>
+
+                    <button type="button" class="portallogin-link portallogin-toggle" id="portalLoginToggle" aria-expanded="{% if show_password_form %}true{% else %}false{% endif %}" aria-controls="portalLoginForm">
+                        Entrar com usu&aacute;rio e senha
+                    </button>
+                {% endif %}
 
                 {% if session_expired %}
                     <div class="portallogin-alert is-warning" role="status">
@@ -85,7 +113,7 @@
                     </div>
                 {% endif %}
 
-                <form method="POST" class="portallogin-form" novalidate>
+                <form method="POST" class="portallogin-form" id="portalLoginForm" novalidate{% if not show_password_form %} hidden{% endif %}>
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ next_url }}">
 
@@ -96,7 +124,7 @@
                             name="login"
                             autocomplete="username"
                             placeholder="Usu&aacute;rio, e-mail ou matr&iacute;cula"
-                            autofocus
+                            {% if show_password_form %}autofocus{% endif %}
                             required
                         >
                     </label>
@@ -142,6 +170,20 @@
                     reveal.setAttribute("aria-label", show ? "Ocultar senha" : "Mostrar senha");
                     reveal.classList.toggle("is-on", show);
                     password.focus();
+                });
+            }
+
+            const toggle = document.getElementById("portalLoginToggle");
+            const passwordForm = document.getElementById("portalLoginForm");
+            if (toggle && passwordForm) {
+                toggle.addEventListener("click", function() {
+                    const open = passwordForm.hidden;
+                    passwordForm.hidden = !open;
+                    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+                    if (open) {
+                        const first = passwordForm.querySelector("input[name='login']");
+                        if (first) first.focus();
+                    }
                 });
             }
 

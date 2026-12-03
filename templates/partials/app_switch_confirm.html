@@ -1,0 +1,98 @@
+{% comment %}
+Confirmação ao trocar de área (ConnectMX <-> Helpdesk). O Helpdesk funciona como
+ferramenta própria; a troca é um passo consciente, não um clique perdido no menu.
+
+Qualquer link com `data-app-switch="helpdesk"` ou `data-app-switch="connectmx"`
+abre este diálogo em vez de navegar direto. Ctrl/Cmd+clique e botão do meio
+continuam abrindo em nova aba sem perguntar. Estilo em maxisys.css (.mx-switch-*).
+{% endcomment %}
+<div class="mx-switch-overlay" id="mxSwitchOverlay" hidden>
+    <div class="mx-switch-dialog" role="dialog" aria-modal="true" aria-labelledby="mxSwitchTitle" aria-describedby="mxSwitchText">
+        <div class="mx-switch-band" aria-hidden="true"></div>
+        <div class="mx-switch-body">
+            <span class="mx-switch-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" data-switch-icon="helpdesk" hidden><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4H6a2 2 0 0 1-2-2Z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>
+                <svg viewBox="0 0 24 24" data-switch-icon="connectmx" hidden><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+            </span>
+            <span class="mx-switch-kicker" id="mxSwitchKicker"></span>
+            <h2 id="mxSwitchTitle"></h2>
+            <p id="mxSwitchText"></p>
+        </div>
+        <div class="mx-switch-actions">
+            <button type="button" class="mx-switch-cancel" data-switch-cancel>Ficar aqui</button>
+            <a class="mx-switch-go" id="mxSwitchGo" href="#"></a>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    "use strict";
+    var COPY = {
+        helpdesk: {
+            kicker: "Trocar de área",
+            title: "Ir para o Helpdesk?",
+            text: "Você vai sair do ConnectMX e entrar na área do Helpdesk, onde ficam chamados, base de conhecimento e dashboards de atendimento.",
+            go: "Abrir Helpdesk"
+        },
+        connectmx: {
+            kicker: "Trocar de área",
+            title: "Voltar ao ConnectMX?",
+            text: "Você vai sair do Helpdesk e retornar ao painel interno do ConnectMX.",
+            go: "Ir para o ConnectMX"
+        }
+    };
+    var overlay = document.getElementById("mxSwitchOverlay");
+    if (!overlay || overlay.dataset.ready) return;
+    overlay.dataset.ready = "1";
+    var go = document.getElementById("mxSwitchGo");
+    var lastFocus = null;
+
+    function open(link) {
+        var copy = COPY[link.getAttribute("data-app-switch")];
+        if (!copy) return false;
+        document.getElementById("mxSwitchKicker").textContent = copy.kicker;
+        document.getElementById("mxSwitchTitle").textContent = copy.title;
+        document.getElementById("mxSwitchText").textContent = copy.text;
+        go.textContent = copy.go;
+        go.href = link.getAttribute("href");
+        overlay.querySelectorAll("[data-switch-icon]").forEach(function (icon) {
+            /* SVG não tem a propriedade .hidden do HTML: mexe no atributo. */
+            icon.toggleAttribute("hidden", icon.getAttribute("data-switch-icon") !== link.getAttribute("data-app-switch"));
+        });
+        lastFocus = link;
+        if (window.CMXPalette) window.CMXPalette.close();
+        overlay.hidden = false;
+        go.focus();
+        return true;
+    }
+
+    function close() {
+        overlay.hidden = true;
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    document.addEventListener("click", function (event) {
+        var link = event.target.closest("a[data-app-switch]");
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        if (open(link)) {
+            event.preventDefault();
+            /* Fecha o menu do usuário, se a troca veio dele. */
+            var menu = link.closest("details[open]");
+            if (menu) menu.open = false;
+        }
+    });
+    overlay.addEventListener("click", function (event) {
+        if (event.target === overlay || event.target.closest("[data-switch-cancel]")) close();
+    });
+    document.addEventListener("keydown", function (event) {
+        if (overlay.hidden) return;
+        if (event.key === "Escape") { event.preventDefault(); close(); }
+        if (event.key === "Tab") {
+            /* Mantém o foco dentro do diálogo. */
+            var cancel = overlay.querySelector("[data-switch-cancel]");
+            if (event.shiftKey && document.activeElement === cancel) { event.preventDefault(); go.focus(); }
+            else if (!event.shiftKey && document.activeElement === go) { event.preventDefault(); cancel.focus(); }
+        }
+    });
+})();
+</script>

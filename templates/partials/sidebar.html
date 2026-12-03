@@ -135,7 +135,7 @@
     <nav class="mx-nav">
         {% for group in nav_groups %}{% if group.flat %}
             {% for item in group.items %}
-                <a class="mx-nav-item" href="{{ item.url }}" title="{{ item.label }}">
+                <a class="mx-nav-item" href="{{ item.url }}" title="{{ item.label }}"{% if item.app_switch %} data-app-switch="{{ item.app_switch }}"{% endif %}>
                     <svg class="mx-ico"><use href="#{{ item.icon|default:group.icon }}"/></svg><span class="mx-nav-text">{{ item.label }}</span>
                 </a>
             {% endfor %}
@@ -146,7 +146,7 @@
                 <span class="mx-nav-label">Favoritos</span>
                 <div id="sidebarFavoritesList">
                     {% for item in nav_favorites %}
-                        <a href="{{ item.url }}" class="mx-nav-item mx-nav-sub sidebar_quick_item" data-favorite-entry="{{ item.url_name }}" title="{{ item.label }} - {{ item.group }}">
+                        <a href="{{ item.url }}" class="mx-nav-item mx-nav-sub sidebar_quick_item" data-favorite-entry="{{ item.url_name }}" title="{{ item.label }} - {{ item.group }}"{% if item.app_switch %} data-app-switch="{{ item.app_switch }}"{% endif %}>
                             <svg class="sidebar_star is-on" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-star"></use></svg>
                             <span class="mx-nav-text">{{ item.label }}</span>
                         </a>
@@ -156,7 +156,7 @@
             <div id="sidebarRecents" {% if not nav_recents %}hidden{% endif %}>
                 <span class="mx-nav-label">Recentes</span>
                 {% for item in nav_recents %}
-                    <a href="{{ item.url }}" class="mx-nav-item mx-nav-sub sidebar_quick_item is-recent" title="{{ item.label }} - {{ item.group }}">
+                    <a href="{{ item.url }}" class="mx-nav-item mx-nav-sub sidebar_quick_item is-recent" title="{{ item.label }} - {{ item.group }}"{% if item.app_switch %} data-app-switch="{{ item.app_switch }}"{% endif %}>
                         <span class="mx-quick-dot" aria-hidden="true"></span><span class="mx-nav-text">{{ item.label }}</span>
                     </a>
                 {% endfor %}
@@ -233,7 +233,7 @@
     </header>
     <nav class="mx-tabs" aria-label="Telas abertas">
         <span class="mx-tab is-active" data-mx-current-tab><span data-mx-tab-label></span></span>
-        {% for item in nav_recents %}<a class="mx-tab" href="{{ item.url }}" data-mx-recent-tab>{{ item.label }}</a>{% endfor %}
+        {% for item in nav_recents %}<a class="mx-tab" href="{{ item.url }}" data-mx-recent-tab{% if item.app_switch %} data-app-switch="{{ item.app_switch }}"{% endif %}>{{ item.label }}</a>{% endfor %}
     </nav>
 </div>
 
@@ -389,3 +389,4 @@
 </script>
 <script src="{% static '/js/maxisysShell.js' %}?v=3"></script>
 {% include 'partials/command_palette.html' %}
+{% include 'partials/app_switch_confirm.html' %}

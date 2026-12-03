@@ -1,0 +1,21 @@
+<article class="mx-card">
+    <div class="mx-card-head">
+        <div>
+            <h3 class="mx-card-title">{{ title }}</h3>
+            <p class="mx-card-sub">{{ sub }}</p>
+        </div>
+    </div>
+    {% if rows %}
+        <ul class="hd-dash-bars">
+            {% for row in rows %}
+                <li>
+                    <span class="hd-dash-bar-label" title="{{ row.label }}">{{ row.label }}</span>
+                    <span class="hd-dash-bar-track"><i style="width:{{ row.pct }}%;background:var({{ row.color }})"></i></span>
+                    <strong>{{ row.value }}</strong>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="mx-empty">Sem chamados no período.</p>
+    {% endif %}
+</article>

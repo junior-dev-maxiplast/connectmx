@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 from accounts.models import User
 from tiqueue.models import Dashboard, DashboardAccess
 from .forms import ForgotPasswordForm
+from .google_login import google_error_message, google_login_enabled
 from .models import ScreenVisit
 from .navigation import build_menu, destination_by_url_name, known_url_names
 
@@ -106,6 +107,8 @@ def loginPage(request):
             "erro": error_message,
             "success_message": success_message,
             "next_url": redirect_to,
+            "google_enabled": google_login_enabled(),
+            "google_error": google_error_message(request.GET.get("google_error")),
         },
     )
 

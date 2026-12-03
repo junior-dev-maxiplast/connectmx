@@ -8,11 +8,12 @@
     <script src="{% static '/js/theme.js' %}"></script>
     <link rel="stylesheet" href="{% static '/style/theme.css' %}">
     <link rel="stylesheet" href="{% static '/style/mainQueue.css' %}">
-    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=11">
+    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=13">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     {% include 'partials/maxisys_head.html' %}
+    <link rel="stylesheet" href="{% static '/style/helpdesk.css' %}?v=4">
 </head>
-<body class="support-portal-body">
+<body class="hd-body support-portal-body">
     {% include 'tiqueue/partials/portal_topbar.html' %}
 
     <main class="support-shell support-queue-shell">
@@ -118,6 +119,12 @@
                                 <option value="{{ sector.id }}" {% if sector_filter == sector.id|stringformat:"s" %}selected{% endif %}>{{ sector.name }}</option>
                             {% endfor %}
                         </select>
+                        {% if current_view == 'meus' %}
+                            <label class="ticket-closed-toggle{% if include_closed %} is-on{% endif %}" title="Conclu&iacute;dos e cancelados ficam ocultos por padr&atilde;o nesta aba">
+                                <input type="checkbox" name="encerrados" value="1"{% if include_closed %} checked{% endif %} onchange="document.getElementById('ticketFilterForm').submit()">
+                                Mostrar conclu&iacute;dos e cancelados<span>{{ my_closed_count }}</span>
+                            </label>
+                        {% endif %}
                         <noscript><button type="submit" class="queue-secondary-btn">Filtrar</button></noscript>
                     </form>
 
@@ -167,7 +174,7 @@
                             </thead>
                             <tbody id="ticketList">
                                 {% for ticket in tickets %}
-                                    <tr class="ticket-row" data-href="{{ ticket.detail_url }}">
+                                    <tr class="ticket-row {{ ticket.sla_heat_css }}" data-href="{{ ticket.detail_url }}"{% if ticket.sla_consumed_label %} title="{{ ticket.sla_consumed_label }}"{% endif %}>
                                         <td class="ticket-col-check" onclick="event.stopPropagation()">
                                             {% if ticket.status == "pending" %}
                                                 <input type="checkbox" class="ticket-checkbox" value="{{ ticket.id }}">
@@ -214,6 +221,10 @@
                                                 <span class="support-chip support-chip-sm is-waiting" title="Prazo pausado enquanto aguarda o solicitante">Pausado</span>
                                             {% elif ticket.status == "pending" or ticket.status == "assumed" %}
                                                 <span class="support-chip support-chip-sm {% if ticket.sla_next_label == "Primeira resposta" %}{{ ticket.sla_first_response_chip_css }}{% else %}{{ ticket.sla_resolution_chip_css }}{% endif %}">{{ ticket.sla_next_display }}</span>
+                                                {% if ticket.sla_consumed_percent is not None %}
+                                                    <span class="ticket-sla-meter" aria-label="{{ ticket.sla_consumed_label }}"><span style="width: {% if ticket.sla_consumed_percent > 100 %}100{% else %}{{ ticket.sla_consumed_percent }}{% endif %}%"></span></span>
+                                                    <span class="ticket-sla-pct">{{ ticket.sla_consumed_percent }}%</span>
+                                                {% endif %}
                                             {% else %}
                                                 <span class="ticket-muted">&mdash;</span>
                                             {% endif %}
@@ -259,8 +270,13 @@
                     {% endif %}
                 {% else %}
                     <div class="support-empty">
-                        <strong>Nenhum chamado nesta vis&atilde;o</strong>
-                        <span>Troque de vis&atilde;o ou ajuste os filtros para ver outros chamados.</span>
+                        {% if current_view == 'meus' and not include_closed %}
+                            <strong>Nenhum chamado em aberto atribu&iacute;do a voc&ecirc;</strong>
+                            <span>Conclu&iacute;dos e cancelados ficam ocultos nesta aba. Marque &ldquo;Mostrar conclu&iacute;dos e cancelados&rdquo; para v&ecirc;-los.</span>
+                        {% else %}
+                            <strong>Nenhum chamado nesta vis&atilde;o</strong>
+                            <span>Troque de vis&atilde;o ou ajuste os filtros para ver outros chamados.</span>
+                        {% endif %}
                     </div>
                 {% endif %}
             </section>

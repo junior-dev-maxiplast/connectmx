@@ -1,0 +1,162 @@
+{% extends "tiqueue/maxisys/base.html" %}
+{% load static %}
+
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+
+{% block content %}
+<div class="mx-page-head cm-no-print">
+    <div>
+        <h2>Comitê Comercial · Ata</h2>
+        <p>Fechamento da reunião: reler as decisões do dia e registrar a ata em até 24 h. A ata se monta com o painel do mês analisado e as ações e decisões com a data da reunião; imprima ou salve em PDF.</p>
+    </div>
+    <div class="mx-toolbar-group">
+        <span class="mx-toolbar-label">Ano</span>
+        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}&amp;data={{ meeting|date:'Y-m-d' }}">{{ item }}</a>{% endfor %}
+    </div>
+</div>
+<div class="cm-no-print">{% include "tiqueue/maxisys/committee_nav.html" %}</div>
+
+<div class="mx-toolbar cm-toolbar cm-no-print">
+    <div class="mx-toolbar-group" role="group" aria-label="Mês analisado">
+        <span class="mx-toolbar-label">Mês analisado</span>
+        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}" href="{{ chip.url }}">{{ chip.label }}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
+    </div>
+    <form class="mx-toolbar-group cm-meeting" method="get" action="{{ page_url }}">
+        <input type="hidden" name="ano" value="{{ year }}">
+        <input type="hidden" name="mes" value="{{ month }}">
+        <label class="mx-toolbar-label" for="cmMeetingDate">Reunião de</label>
+        <input class="mx-input" type="date" id="cmMeetingDate" name="data" value="{{ meeting|date:'Y-m-d' }}">
+        <button class="mx-btn mx-btn-ghost" type="submit">Ver</button>
+        {% for item in meeting_dates %}<a class="mx-chip{% if item == meeting %} is-active{% endif %}" href="{{ page_url }}?ano={{ year }}&amp;mes={{ month }}&amp;data={{ item|date:'Y-m-d' }}" title="{% if item == today %}Hoje{% else %}Data de comitê com ações{% endif %}">{{ item|date:'d/m' }}</a>{% endfor %}
+    </form>
+    {% if not data_error %}<button type="button" class="mx-btn" id="cmPrint">Imprimir ou salvar PDF</button>{% endif %}
+</div>
+
+{% if data_error %}
+<div class="mx-alert is-bad" role="alert"><svg class="mx-ico"><use href="#mx-i-alert"/></svg><div><strong>Não foi possível montar a ata.</strong><br>{{ data_error }}</div></div>
+{% else %}
+<article class="mx-card cm-minutes" id="cmMinutes">
+    <header class="cm-minutes-head">
+        <span class="mx-kicker">Ata do comitê</span>
+        <h3>Comitê Comercial Maxiplast</h3>
+        <p>Reunião de {{ meeting|date:"d/m/Y" }} · mês analisado: {{ minutes.month_label }} · tolerância "Atenção": {{ tolerance_label }} · faturamento {{ basis_label }}</p>
+        <p class="cm-minutes-counts">
+            <span class="mx-badge is-good">{{ minutes.counts.no_alvo }} no alvo</span>
+            <span class="mx-badge is-warn">{{ minutes.counts.atencao }} em atenção</span>
+            <span class="mx-badge is-bad">{{ minutes.counts.abaixo }} abaixo</span>
+            <span class="mx-badge is-info">{{ minutes.counts.sem_meta }} sem meta</span>
+            <span class="mx-badge is-info">{{ minutes.decided|length }} ação(ões) e decisão(ões) nesta reunião</span>
+            {% if minutes.overdue %}<span class="mx-badge is-bad">{{ minutes.overdue|length }} pendência(s) vencida(s)</span>{% endif %}
+        </p>
+    </header>
+
+    <section class="cm-minutes-section">
+        <h4>Participantes e observações</h4>
+        <form class="cm-note cm-no-print" id="cmMinutesForm" autocomplete="off">
+            {% csrf_token %}
+            <textarea class="mx-input" id="cmMinutesText" rows="4" maxlength="4000" placeholder="Participantes do pré-comitê e da Diretoria, e as observações gerais da reunião.">{{ minutes_note.text }}</textarea>
+            <div class="cm-note-tools">
+                <button type="submit" class="mx-btn">Salvar na ata</button>
+                <span class="cm-status-text" id="cmMinutesStatus" role="status" aria-live="polite">{% if minutes_note.by %}Última edição: {{ minutes_note.by }}, {{ minutes_note.at }}{% endif %}</span>
+            </div>
+        </form>
+        <p class="cm-print-only cm-minutes-text" id="cmMinutesPrint">{{ minutes_note.text|default:"—" }}</p>
+    </section>
+
+    <section class="cm-minutes-section">
+        <h4>1. Resultado do mês · {{ minutes.month_label }}</h4>
+        {% if minutes.running %}<p class="cm-minutes-muted">Mês em andamento: números parciais e sem status. O comitê analisa o último mês fechado.</p>{% endif %}
+        <div class="mx-table-wrap">
+            <table class="mx-table mx-table-compact cm-table cm-minutes-table">
+                <thead><tr><th>Indicador</th><th class="is-num">Real</th><th class="is-num">Meta</th><th class="is-num">R/M</th><th class="is-num">Acumulado</th><th class="is-num">R/M acum.</th><th>Status</th><th>Justificativa</th><th>Ação</th></tr></thead>
+                <tbody>
+                    {% for row in minutes.rows %}
+                    <tr class="is-{{ row.tone }}">
+                        <td class="cm-strong">{{ row.label }}</td>
+                        <td class="is-num">{{ row.real }}</td>
+                        <td class="is-num">{{ row.goal }}</td>
+                        <td class="is-num">{{ row.rm }}</td>
+                        <td class="is-num">{{ row.acc_real }}</td>
+                        <td class="is-num">{{ row.acc_rm }}</td>
+                        <td><span class="mx-badge is-{{ row.tone }}">{{ row.status_label }}</span></td>
+                        <td class="cm-wrap">{{ row.note|default:"—" }}</td>
+                        <td>{% if row.action_number %}nº {{ row.action_number }}{% else %}—{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="cm-minutes-section">
+        <h4>2. Desvios e planos</h4>
+        {% for row in minutes.deviations %}
+        <div class="cm-deviation is-{{ row.tone }}">
+            <p><strong>{{ row.label }}</strong> <span class="mx-badge is-{{ row.tone }}">{{ row.status_label }}</span> real {{ row.real }} contra meta {{ row.goal }} ({{ row.rm }})</p>
+            <p><span class="cm-minutes-muted">Justificativa:</span> {% if row.note %}{{ row.note }}{% if row.note_by %} <span class="cm-minutes-muted">({{ row.note_by }})</span>{% endif %}{% else %}<span class="cm-bad">falta a justificativa</span>{% endif %}</p>
+            {% if row.action %}
+            <p><span class="cm-minutes-muted">Plano nº {{ row.action.number }}:</span> {{ row.action.description }} · responsável {{ row.action.responsible }} ({{ row.action.board_label }}) · prazo {{ row.action.deadline_br }} · <span class="mx-badge is-{% if row.action.overdue %}bad{% elif row.action.status == 'concluido' %}good{% else %}info{% endif %}">{{ row.action.status_label }}</span></p>
+            {% elif row.status == 'abaixo' %}
+            <p class="cm-bad">Sem plano de ação vinculado (obrigatório quando está "Abaixo").</p>
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="cm-minutes-muted">Nenhum indicador em "Abaixo" ou "Atenção" no mês.</p>
+        {% endfor %}
+    </section>
+
+    <section class="cm-minutes-section">
+        <h4>3. Decisões e ações desta reunião ({{ meeting|date:"d/m/Y" }})</h4>
+        {% if minutes.decided %}
+        <div class="mx-table-wrap">
+            <table class="mx-table mx-table-compact cm-table cm-minutes-table">
+                <thead><tr><th>Nº</th><th>Tipo</th><th>Assunto</th><th>O que fazer / decidir</th><th>Responsável</th><th>Diretoria</th><th>Prazo</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for item in minutes.decided %}
+                    <tr><td class="cm-strong">{{ item.number }}</td><td>{{ item.kind_label }}</td><td class="cm-wrap">{{ item.subject }}</td><td class="cm-wrap">{{ item.description }}</td><td>{{ item.responsible }}</td><td>{{ item.board_label }}</td><td>{{ item.deadline_br }}</td><td>{{ item.status_label }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="cm-minutes-muted">Nenhuma ação ou decisão com a data desta reunião. Cadastre em <a href="{{ actions_url }}">Ações e decisões</a> com a data do comitê.</p>
+        {% endif %}
+    </section>
+
+    <section class="cm-minutes-section">
+        <h4>4. Pendências de comitês anteriores</h4>
+        {% if minutes.pending %}
+        <div class="mx-table-wrap">
+            <table class="mx-table mx-table-compact cm-table cm-minutes-table">
+                <thead><tr><th>Nº</th><th>Comitê</th><th>Tipo</th><th>Assunto</th><th>Responsável</th><th>Prazo</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for item in minutes.pending %}
+                    <tr class="{% if item.overdue %}is-overdue{% endif %}"><td class="cm-strong">{{ item.number }}</td><td>{{ item.committee_br }}</td><td>{{ item.kind_label }}</td><td class="cm-wrap">{{ item.subject }}</td><td>{{ item.responsible }}</td><td class="{% if item.overdue %}cm-bad{% endif %}">{{ item.deadline_br }}{% if item.overdue %} · vencido{% endif %}</td><td>{{ item.status_label }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="cm-minutes-muted">Nenhuma ação ou decisão em aberto de comitês anteriores.</p>
+        {% endif %}
+    </section>
+
+    {% if minutes.current %}
+    <section class="cm-minutes-section">
+        <h4>5. Mês corrente · {{ minutes.current_label }}</h4>
+        <dl class="cm-facts cm-minutes-facts">{% for label, value, note in minutes.current %}<div><dt>{{ label }}</dt><dd>{{ value }} <small>{{ note }}</small></dd></div>{% endfor %}</dl>
+    </section>
+    {% endif %}
+
+    <footer class="cm-minutes-foot">Gerada pelo ConnectMX em {{ generated_at }}{% if generated_by %} por {{ generated_by }}{% endif %} · os números vêm do ERP (só leitura) e do que foi digitado no comitê.</footer>
+</article>
+{{ page_config|json_script:"cmConfig" }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not data_error %}
+<script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
+<script src="{% static '/js/committee.js' %}?v=4"></script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,6 @@
+{# Abas de situação da tabela (os números são recontados pelo helpdeskParams.js). fem: rótulos no feminino. #}
+<nav class="hp-tabs" aria-label="Filtrar por situação" role="tablist">
+    <button type="button" class="hp-tab is-active" data-hp-status="" role="tab">{% if fem %}Todas{% else %}Todos{% endif %} <span>0</span></button>
+    <button type="button" class="hp-tab" data-hp-status="ativo" role="tab">{% if fem %}Ativas{% else %}Ativos{% endif %} <span>0</span></button>
+    <button type="button" class="hp-tab" data-hp-status="inativo" role="tab">{% if fem %}Inativas{% else %}Inativos{% endif %} <span>0</span></button>
+</nav>

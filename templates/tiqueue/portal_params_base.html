@@ -1,0 +1,56 @@
+{% load static %}{% comment %}
+Base das telas de parâmetros do Helpdesk (empresas, solicitantes, campos de
+abertura, SLA e respostas prontas): tabela compacta com filtros e gaveta lateral
+para cadastrar e editar, no mesmo desenho das listas de chamados.
+
+Blocos: title, heading, subheading, notices, content, drawers.
+Estilo em helpdesk.css (seção 10, classes hp-*); comportamento em
+js/helpdeskParams.js.
+{% endcomment %}<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Helpdesk | {% block title %}Parâmetros{% endblock %}</title>
+    {% include 'partials/maxisys_head.html' %}
+    <link rel="stylesheet" href="{% static '/style/helpdesk.css' %}?v=5">
+</head>
+<body class="hd-body">
+    {% include 'partials/helpdesk_sidebar.html' %}
+
+    <svg class="mx-sprite" aria-hidden="true" focusable="false">
+        <symbol id="hp-i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+        <symbol id="hp-i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="hp-i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16Z"/><path d="m13 7 4 4"/></symbol>
+        <symbol id="hp-i-off" viewBox="0 0 24 24"><path d="M12 4v8"/><path d="M7.5 6.8a7 7 0 1 0 9 0"/></symbol>
+        <symbol id="hp-i-on" viewBox="0 0 24 24"><path d="M5 12.5 10 17l9-10"/></symbol>
+        <symbol id="hp-i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M14 9l2 2"/></symbol>
+        <symbol id="hp-i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    </svg>
+
+    <main class="hp-page">
+        <header class="hp-head">
+            <div>
+                <h1>{% block heading %}Parâmetros{% endblock %}</h1>
+                <p>{% block subheading %}{% endblock %}</p>
+            </div>
+        </header>
+
+        {% if access_denied_message %}
+            <div class="hp-notice is-danger" role="alert">{{ access_denied_message }}</div>
+        {% endif %}
+        {% block notices %}{% endblock %}
+
+        {% if can_manage %}
+            {% block content %}{% endblock %}
+        {% endif %}
+    </main>
+
+    {% if can_manage %}
+        <div class="hp-backdrop" data-hp-backdrop hidden></div>
+        {% block drawers %}{% endblock %}
+    {% endif %}
+
+    <script src="{% static '/js/helpdeskParams.js' %}?v=1"></script>
+</body>
+</html>

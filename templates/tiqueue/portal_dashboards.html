@@ -1,0 +1,122 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Helpdesk | Dashboards</title>
+    {% include 'partials/maxisys_head.html' %}
+    <link rel="stylesheet" href="{% static '/style/helpdesk.css' %}?v=4">
+</head>
+<body class="hd-body">
+    {% include 'tiqueue/partials/portal_topbar.html' %}
+
+    <main class="hd-dash">
+        <div class="mx-page-head">
+            <div>
+                <h2>Dashboards de chamados</h2>
+                <p>
+                    {% if dashboard.is_staff_view %}Todos os chamados do helpdesk{% else %}Os seus chamados{% endif %}
+                    nos últimos <strong>{{ period_label }}</strong>.
+                </p>
+            </div>
+            <nav class="hd-dash-periods" aria-label="Período">
+                {% for key, label, days in periods %}
+                    <a href="?periodo={{ key }}" class="hd-dash-period{% if key == period_key %} is-active{% endif %}"{% if key == period_key %} aria-current="true"{% endif %}>{{ label }}</a>
+                {% endfor %}
+            </nav>
+        </div>
+
+        {% with k=dashboard.kpis %}
+        <section class="mx-grid hd-kpis hd-dash-kpis" aria-label="Indicadores">
+            <article class="mx-card">
+                <span class="mx-kpi-label">Em aberto agora</span>
+                <div class="mx-kpi-value">{{ k.open_now }}</div>
+                <div class="mx-kpi-foot">
+                    {% if k.overdue_now %}<span class="mx-badge hd-dash-bad">{{ k.overdue_now }} fora do prazo</span>{% else %}Nenhum fora do prazo{% endif %}
+                </div>
+            </article>
+            <article class="mx-card">
+                <span class="mx-kpi-label">Abertos no período</span>
+                <div class="mx-kpi-value">{{ k.opened }}</div>
+                <div class="mx-kpi-foot">{{ k.closed }} concluído{{ k.closed|pluralize }}</div>
+            </article>
+            <article class="mx-card">
+                <span class="mx-kpi-label">Tempo médio de resolução</span>
+                <div class="mx-kpi-value">{{ k.resolution_avg_label }}</div>
+                <div class="mx-kpi-foot">1ª resposta: {{ k.first_response_avg_label }}</div>
+            </article>
+            <article class="mx-card">
+                <span class="mx-kpi-label">Resolvidos no prazo (SLA)</span>
+                <div class="mx-kpi-value">{% if k.sla_pct is not None %}{{ k.sla_pct }}%{% else %}–{% endif %}</div>
+                <div class="mx-kpi-foot">{{ k.sla_total }} chamado{{ k.sla_total|pluralize }} com SLA</div>
+            </article>
+            <article class="mx-card">
+                <span class="mx-kpi-label">Avaliação média</span>
+                <div class="mx-kpi-value">{% if k.rating_avg is not None %}{{ k.rating_avg }}<small>/10</small>{% else %}–{% endif %}</div>
+                <div class="mx-kpi-foot">{{ k.rating_n }} avaliaç{{ k.rating_n|pluralize:"ão,ões" }}</div>
+            </article>
+        </section>
+        {% endwith %}
+
+        <section class="mx-grid hd-dash-grid">
+            <article class="mx-card hd-dash-wide">
+                <div class="mx-card-head">
+                    <div>
+                        <h3 class="mx-card-title">Abertos x concluídos</h3>
+                        <p class="mx-card-sub">Chamados por {{ dashboard.timeline.grain }}</p>
+                    </div>
+                </div>
+                <div class="mx-chart" id="hdChartFlow"></div>
+                <div class="mx-legend"><span><i style="background:var(--mx-chart-1)"></i>Abertos</span><span><i style="background:var(--mx-cat-3)"></i>Concluídos</span></div>
+            </article>
+
+            <article class="mx-card hd-dash-wide">
+                <div class="mx-card-head">
+                    <div>
+                        <h3 class="mx-card-title">Tempo médio de resolução</h3>
+                        <p class="mx-card-sub">Da abertura à conclusão, por {{ dashboard.timeline.grain }}</p>
+                    </div>
+                </div>
+                <div class="mx-chart" id="hdChartResolution"></div>
+            </article>
+
+            {% include 'tiqueue/partials/portal_dashboard_bars.html' with title="Por status" sub="Situação atual dos chamados abertos no período" rows=dashboard.by_status %}
+            {% include 'tiqueue/partials/portal_dashboard_bars.html' with title="Por prioridade" sub="Chamados abertos no período" rows=dashboard.by_priority %}
+            {% include 'tiqueue/partials/portal_dashboard_bars.html' with title="Por área" sub="As áreas com mais chamados" rows=dashboard.by_area %}
+            {% include 'tiqueue/partials/portal_dashboard_bars.html' with title="Por canal de abertura" sub="Formulário, assistente ou atendente" rows=dashboard.by_channel %}
+            {% if dashboard.is_staff_view %}
+                {% include 'tiqueue/partials/portal_dashboard_bars.html' with title="Concluídos por atendente" sub="Quem mais resolveu no período" rows=dashboard.by_attendant %}
+            {% endif %}
+        </section>
+    </main>
+
+    {{ dashboard.timeline|json_script:"hdDashTimeline" }}
+    <script src="{% static '/js/maxisysCharts.js' %}"></script>
+    <script>
+    (function () {
+        var data = JSON.parse(document.getElementById("hdDashTimeline").textContent);
+        if (!window.MXCharts) return;
+        var whole = function (value) { return Math.round(value).toLocaleString("pt-BR"); };
+        MXCharts.bars(document.getElementById("hdChartFlow"), {
+            label: "Chamados abertos e concluídos",
+            labels: data.labels,
+            format: whole,
+            series: [
+                { name: "Abertos", color: "--mx-chart-1", values: data.opened },
+                { name: "Concluídos", color: "--mx-cat-3", values: data.closed }
+            ]
+        });
+        MXCharts.line(document.getElementById("hdChartResolution"), {
+            label: "Tempo médio de resolução em horas",
+            labels: data.labels,
+            format: function (value) {
+                var fmt = function (n) { return n.toLocaleString("pt-BR", { maximumFractionDigits: 1 }); };
+                return value >= 48 ? fmt(value / 24) + " d" : fmt(value) + " h";
+            },
+            series: [{ name: "Resolução média", color: "--mx-chart-2", values: data.resolution, area: false }]
+        });
+    })();
+    </script>
+</body>
+</html>

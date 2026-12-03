@@ -1,0 +1,12 @@
+{# Botão ativar/desativar da linha: form_type, id_name, id_value, is_active, confirm (só ao desativar). #}
+<form method="POST"{% if confirm and is_active %} data-hp-confirm="{{ confirm }}"{% endif %}>
+    {% csrf_token %}
+    <input type="hidden" name="form_type" value="{{ form_type }}">
+    <input type="hidden" name="{{ id_name }}" value="{{ id_value }}">
+    {% if extra_name %}<input type="hidden" name="{{ extra_name }}" value="{{ extra_value }}">{% endif %}
+    {% if is_active %}
+        <button type="submit" class="hp-icon-btn is-danger" title="Desativar" aria-label="Desativar"><svg><use href="#hp-i-off"/></svg></button>
+    {% else %}
+        <button type="submit" class="hp-icon-btn is-good" title="Reativar" aria-label="Reativar"><svg><use href="#hp-i-on"/></svg></button>
+    {% endif %}
+</form>

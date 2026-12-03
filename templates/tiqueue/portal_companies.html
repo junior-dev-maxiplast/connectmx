@@ -1,128 +1,96 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ConnectMX | Empresas do Helpdesk</title>
-    <script src="{% static '/js/theme.js' %}"></script>
-    <link rel="stylesheet" href="{% static '/style/theme.css' %}">
-    <link rel="stylesheet" href="{% static '/style/mainQueue.css' %}">
-    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=11">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    {% include 'partials/maxisys_head.html' %}
-</head>
-<body class="support-portal-body support-admin-queue-body">
-    {% include 'partials/sidebar.html' %}
+{% extends 'tiqueue/portal_params_base.html' %}
+{% block title %}Empresas{% endblock %}
+{% block heading %}Empresas{% endblock %}
+{% block subheading %}Empresas do grupo atendidas pelo Helpdesk. Cada solicitante pertence a uma delas.{% endblock %}
 
-    <div class="queue_main support-admin-page support-admin-queue-page">
-        {% include 'tiqueue/partials/portal_admin_nav.html' %}
+{% block notices %}
+    {% if company_created_flag %}<div class="hp-notice" role="status">Empresa cadastrada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if company_updated_flag %}<div class="hp-notice" role="status">Empresa atualizada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if company_toggled_flag %}<div class="hp-notice" role="status">Situação da empresa atualizada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+{% endblock %}
 
-        {% if access_denied_message %}
-            <div class="queue-banner queue-banner-danger">{{ access_denied_message }}</div>
-        {% endif %}
-        {% if company_created_flag %}
-            <div class="support-banner is-success">Empresa cadastrada com sucesso.</div>
-        {% endif %}
-        {% if company_updated_flag %}
-            <div class="support-banner is-success">Empresa atualizada com sucesso.</div>
-        {% endif %}
-        {% if company_toggled_flag %}
-            <div class="support-banner is-success">Status da empresa atualizado com sucesso.</div>
-        {% endif %}
-
-        {% if can_manage %}
-            <section class="queue-dashboard support-pending-dashboard">
-                <article class="queue-dashboard-card support-pending-metric is-highlight">
-                    <span class="queue-dashboard-label">Empresas ativas</span>
-                    <strong class="queue-dashboard-value">{{ summary.active_companies }}/{{ summary.companies }}</strong>
-                </article>
-            </section>
-
-            <section id="portal-company-form" class="support-card support-admin-section">
-                <div class="support-card-head">
-                    <div>
-                        <span class="support-kicker">Parâmetro</span>
-                        <h2>{% if editing_company %}Editar empresa{% else %}Cadastrar empresa{% endif %}</h2>
-                    </div>
-                    {% if editing_company %}
-                        <a href="{% url 'portalCompanyConfigPage' %}#portal-company-form" class="support-btn support-btn-secondary">Cancelar edição</a>
-                    {% endif %}
-                </div>
-
-                <form method="POST" class="support-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="form_type" value="{% if editing_company %}update_company{% else %}create_company{% endif %}">
-                    {% if editing_company %}
-                        <input type="hidden" name="company_id" value="{{ editing_company.id }}">
-                    {% endif %}
-                    <div class="support-form-grid">
-                        <div class="support-field">
-                            <label for="{{ company_form.name.id_for_label }}">{{ company_form.name.label }}</label>
-                            {{ company_form.name }}
-                            {% if company_form.name.errors %}<div class="support-field-error">{{ company_form.name.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <label class="support-inline-checkbox">
-                            {{ company_form.is_active }}
-                            <span>{{ company_form.is_active.label }}</span>
-                        </label>
-                        <div class="support-field support-field-span-2">
-                            <label for="{{ company_form.description.id_for_label }}">{{ company_form.description.label }}</label>
-                            {{ company_form.description }}
-                            {% if company_form.description.errors %}<div class="support-field-error">{{ company_form.description.errors|join:", " }}</div>{% endif %}
-                        </div>
-                    </div>
-                    <div class="support-form-actions">
-                        <button type="submit" class="queue-primary-btn">{% if editing_company %}Salvar empresa{% else %}Adicionar empresa{% endif %}</button>
-                    </div>
-                </form>
-            </section>
-
-            {% if companies %}
-                <section class="support-card support-admin-section">
-                    <div class="support-card-head">
-                        <div>
-                            <span class="support-kicker">Estrutura</span>
-                            <h2>Empresas cadastradas</h2>
-                        </div>
-                    </div>
-                    <section class="support-card-list">
-                        {% for company in companies %}
-                            <article class="support-config-card{% if editing_company and editing_company.id == company.id %} is-active-edit{% endif %}">
-                                <div class="support-config-card-head">
-                                    <strong>{{ company.name }}</strong>
-                                    <span class="support-chip {% if company.is_active %}is-completed{% else %}is-cancelled{% endif %}">
-                                        {% if company.is_active %}Ativa{% else %}Inativa{% endif %}
-                                    </span>
-                                </div>
-                                <p>{{ company.description|default:"Sem descrição adicional." }}</p>
-                                {% if company.sm_organization_id %}
-                                    <div class="support-config-card-stats">
-                                        <span>SM: organization_id {{ company.sm_organization_id }}</span>
-                                    </div>
-                                {% endif %}
-                                <div class="support-config-card-actions">
-                                    <a href="{% url 'portalCompanyConfigPage' %}?edit_company={{ company.id }}#portal-company-form" class="support-btn support-btn-secondary">Editar</a>
-                                    <form method="POST" class="support-inline-form">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="form_type" value="toggle_company">
-                                        <input type="hidden" name="company_id" value="{{ company.id }}">
-                                        <button type="submit" class="support-btn support-btn-secondary">
-                                            {% if company.is_active %}Desativar{% else %}Reativar{% endif %}
-                                        </button>
-                                    </form>
-                                </div>
-                            </article>
-                        {% endfor %}
-                    </section>
-                </section>
-            {% else %}
-                <div class="support-empty compact">
-                    <strong>Nenhuma empresa cadastrada</strong>
-                    <span>Cadastre aqui cada empresa do grupo que vai abrir chamado pelo ConnectMX Helpdesk.</span>
-                </div>
-            {% endif %}
-        {% endif %}
+{% block content %}
+{% url 'portalCompanyConfigPage' as page_url %}
+<section class="hp-card" data-hp-list="empresas">
+    {% include 'tiqueue/partials/params_status_tabs.html' with fem=True %}
+    <div class="hp-toolbar">
+        {% include 'tiqueue/partials/params_search.html' with placeholder="Buscar empresa" %}
+        <span class="hp-count" data-hp-count></span>
+        <a class="hp-btn" href="{{ page_url }}?novo=1" data-hp-open="hpDrawerCompany"><svg aria-hidden="true"><use href="#hp-i-plus"/></svg>Nova empresa</a>
     </div>
-</body>
-</html>
+
+    {% if companies %}
+        <div class="hp-table-wrap">
+            <table class="hp-table">
+                <thead>
+                    <tr>
+                        <th>Empresa</th>
+                        <th class="hp-num">Solicitantes</th>
+                        <th class="hp-hide-sm">Código no SM</th>
+                        <th>Situação</th>
+                        <th aria-label="Ações"></th>
+                    </tr>
+                </thead>
+                <tbody>{% spaceless %}
+                    {% for company in companies %}
+                        <tr data-hp-row data-id="{{ company.pk }}" tabindex="0"
+                            data-status="{{ company.is_active|yesno:'ativo,inativo' }}"
+                            data-search="{{ company.name }} {{ company.description|default:'' }} {{ company.sm_organization_id|default:'' }}"
+                            data-href="{{ page_url }}?edit_company={{ company.pk }}"
+                            class="{% if not company.is_active %}is-inactive{% endif %}{% if editing_company.pk == company.pk %} is-editing{% endif %}">
+                            <td>
+                                <span class="hp-name">{{ company.name }}</span>
+                                {% if company.description %}<span class="hp-sub">{{ company.description }}</span>{% endif %}
+                            </td>
+                            <td class="hp-num">{{ company.collaborator_total }}</td>
+                            <td class="hp-hide-sm">{% if company.sm_organization_id %}<span class="hp-mono">{{ company.sm_organization_id }}</span>{% else %}<span class="hp-dash">—</span>{% endif %}</td>
+                            <td><span class="hp-chip {% if company.is_active %}is-on{% else %}is-off{% endif %}">{{ company.is_active|yesno:"Ativa,Inativa" }}</span></td>
+                            <td class="hp-actions">
+                                <a class="hp-icon-btn" href="{{ page_url }}?edit_company={{ company.pk }}" title="Editar" aria-label="Editar {{ company.name }}"><svg><use href="#hp-i-edit"/></svg></a>
+                                {% include 'tiqueue/partials/params_toggle.html' with form_type="toggle_company" id_name="company_id" id_value=company.pk is_active=company.is_active %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    <tr class="hp-empty-row" data-hp-empty hidden><td colspan="5">Nenhuma empresa com esses filtros.</td></tr>
+                {% endspaceless %}</tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="hp-empty">
+            <strong>Nenhuma empresa cadastrada</strong>
+            <span>Cadastre cada empresa do grupo que abre chamado pelo Helpdesk.</span>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block drawers %}
+<aside class="hp-drawer" id="hpDrawerCompany" role="dialog" aria-modal="true" aria-labelledby="hpDrawerCompanyTitle"
+       data-mode="{% if editing_company %}edit{% else %}create{% endif %}" data-clean-url="{% url 'portalCompanyConfigPage' %}"
+       {% if editing_company or company_form.errors or start_new %}data-open{% endif %} hidden>
+    <div class="hp-drawer-head">
+        <div>
+            <small>Empresa</small>
+            <h2 id="hpDrawerCompanyTitle">{% if editing_company %}{{ editing_company.name }}{% else %}Nova empresa{% endif %}</h2>
+        </div>
+        <button type="button" class="hp-icon-btn" data-hp-close aria-label="Fechar"><svg><use href="#hp-i-close"/></svg></button>
+    </div>
+    <form method="POST" action="{% url 'portalCompanyConfigPage' %}{% if editing_company %}?edit_company={{ editing_company.pk }}{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="{% if editing_company %}update_company{% else %}create_company{% endif %}">
+        {% if editing_company %}<input type="hidden" name="company_id" value="{{ editing_company.pk }}">{% endif %}
+        <div class="hp-drawer-body">
+            {% if company_form.non_field_errors %}<div class="hp-notice is-danger">{{ company_form.non_field_errors|join:" " }}</div>{% endif %}
+            <div class="hd-form-grid">
+                {% include 'tiqueue/partials/params_field.html' with field=company_form.name wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=company_form.description wide=True %}
+                {% include 'tiqueue/partials/params_check.html' with field=company_form.is_active %}
+            </div>
+        </div>
+        <div class="hp-drawer-foot">
+            <button type="button" class="hp-btn is-ghost" data-hp-close>Cancelar</button>
+            <button type="submit" class="hp-btn" data-busy-label="Salvando…">{% if editing_company %}Salvar alterações{% else %}Cadastrar empresa{% endif %}</button>
+        </div>
+    </form>
+</aside>
+{% endblock %}
