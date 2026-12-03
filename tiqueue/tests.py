@@ -1812,7 +1812,8 @@ class PortalDemandFlowTests(TestCase):
         self.assertFalse(notification.is_active)
         self.assertIsNotNone(notification.resolved_at)
 
-    def test_admin_config_pages_show_operational_critical_overview(self):
+    def test_config_pages_leave_the_critical_radar_to_the_intake_queue(self):
+        """Parâmetros são só cadastro: o radar de críticas mora na Entrada de chamados."""
         demand = PortalDemand.objects.create(
             requester=self.requester,
             title="Critica visivel na gerencia",
@@ -1828,14 +1829,14 @@ class PortalDemandFlowTests(TestCase):
         )
 
         self.client.login(username="portal.admin", password="pw123456")
-        response = self.client.get(reverse("portalDemandSlaConfigPage"))
+        config_response = self.client.get(reverse("portalDemandSlaConfigPage"))
+        queue_response = self.client.get(reverse("portalPendingDemandsPage"))
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Demandas críticas agora", html=False)
-        self.assertContains(response, demand.protocol)
-        self.assertContains(response, demand.get_absolute_url())
-        self.assertContains(response, "Ver cr&iacute;ticas", html=False)
-        self.assertContains(response, "Assumir agora", html=False)
+        self.assertEqual(config_response.status_code, 200)
+        self.assertNotContains(config_response, "Demandas críticas agora", html=False)
+        self.assertNotContains(config_response, demand.protocol)
+        self.assertEqual(queue_response.status_code, 200)
+        self.assertContains(queue_response, demand.protocol)
 
     def test_ai_routing_context_endpoint_returns_allowed_options(self):
         demand = PortalDemand.objects.create(

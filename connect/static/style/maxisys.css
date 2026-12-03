@@ -1202,3 +1202,43 @@ html.mx-drill-open { overflow: hidden; }
     .mx-drill-skeleton i { animation: none; }
 }
 
+
+/* ---------- Troca de área (partials/app_switch_confirm.html) ---------- */
+.mx-switch-overlay {
+    position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px;
+    background: rgba(9, 20, 30, .55); backdrop-filter: blur(3px);
+    animation: mx-switch-fade .16s ease-out;
+}
+.mx-switch-overlay[hidden] { display: none; }
+.mx-switch-dialog {
+    width: min(420px, 100%); overflow: hidden;
+    background: var(--mx-card); color: var(--mx-text); font-family: var(--mx-font);
+    border: 1px solid var(--mx-border); border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, .32);
+    animation: mx-switch-pop .2s cubic-bezier(.2, .8, .2, 1);
+}
+.mx-switch-band { height: 4px; background: linear-gradient(90deg, #00a6e2, #7cc242, #f6c700, #f39200, #e2333a); }
+.mx-switch-body { padding: 22px 22px 18px; }
+.mx-switch-icon {
+    display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 14px; border-radius: 12px;
+    background: linear-gradient(160deg, var(--mx-sidebar-top), var(--mx-sidebar-bottom)); color: #fff;
+}
+.mx-switch-icon svg[hidden] { display: none; }
+.mx-switch-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mx-switch-kicker { display: block; color: var(--mx-accent); font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.mx-switch-dialog h2 { margin: 4px 0 6px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.mx-switch-dialog p { margin: 0; color: var(--mx-muted); font-size: 12.5px; line-height: 1.5; }
+.mx-switch-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px 18px; }
+.mx-switch-actions button, .mx-switch-actions a {
+    display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px;
+    border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer;
+}
+.mx-switch-cancel { border: 1px solid var(--mx-border); background: transparent; color: var(--mx-text); }
+.mx-switch-cancel:hover { border-color: var(--mx-faint); }
+.mx-switch-go { border: 0; background: var(--mx-accent); color: #fff; }
+.mx-switch-go:hover { filter: brightness(1.06); }
+.mx-switch-go:focus-visible, .mx-switch-cancel:focus-visible { outline: 2px solid var(--mx-info); outline-offset: 2px; }
+@keyframes mx-switch-fade { from { opacity: 0; } }
+@keyframes mx-switch-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) {
+    .mx-switch-overlay, .mx-switch-dialog { animation: none; }
+}

@@ -28,6 +28,11 @@ NAV_GROUPS = [
         "items": [
             ("index", "Dashboard", "painel inicio home", None, "icon-home"),
             ("hubPage", "HUB", "ferramentas atalhos links", None, "icon-grid"),
+            # Porta única para o Helpdesk, que funciona como ferramenta à parte:
+            # chamados, base de conhecimento, MaxiBot, parâmetros e dashboards
+            # ficam no menu próprio dele (partials/helpdesk_sidebar.html). A
+            # troca de área pede confirmação (partials/app_switch_confirm.html).
+            ("portalDemandPage", "Helpdesk", "chamados portal solicitante atendente fila base conhecimento maxibot", None, "icon-chat"),
         ],
     },
     {
@@ -38,29 +43,12 @@ NAV_GROUPS = [
         "items": [
             ("queueUserPage", "Minha fila", "tarefas minhas"),
             ("queueMainPage", "Fila geral", "tarefas equipe"),
-            ("portalPendingDemandsPage", "Entrada de chamados", "pendentes triagem chamados fila", "atendente"),
-            ("portalDemandPage", "Portal de chamados", "solicitante abrir chamado"),
             ("queueConcludedPage", "Tarefas concluídas", "finalizadas historico"),
             ("myAgendaPage", "Minha agenda", "compromissos"),
             ("listCreateStatus", "Status da fila", "configuracao"),
             ("manageTaskTypes", "Tipos de tarefa", "configuracao"),
             ("manageDemandTemplates", "Modelos de demanda", "configuracao template"),
             ("contractsPage", "Contratos", "sla acordo"),
-        ],
-    },
-    {
-        # "Minhas demandas" aqui é do ATENDENTE (chamados que ele assumiu) —
-        # atalho direto pra aba "Meus chamados" da Entrada de Chamados, sem
-        # precisar entrar lá e trocar de aba. Não confundir com "Minhas
-        # demandas" do Portal, que é a lista do SOLICITANTE.
-        "key": "helpdesk",
-        "label": "Helpdesk",
-        "icon": "icon-chat",
-        "tone": "queue",
-        "items": [
-            ("portalMyAssignedDemandsPage", "Minhas demandas", "chamados atendente assumidos meus", "atendente"),
-            # Tela inicial do Dashes: indicadores do helpdesk com filtro cruzado.
-            ("dashesHelpdeskPage", "Painel do Helpdesk", "indicadores sla avaliacao bi dashboard chamados", "atendente"),
         ],
     },
     {
@@ -100,11 +88,7 @@ NAV_GROUPS = [
         "icon": "icon-book",
         "tone": "knowledge",
         "items": [
-            ("knowledgeConsultPage", "Consultar base", "buscar artigo"),
-            ("knowledgeEntriesPage", "Registros da base", "artigos"),
-            ("knowledgeCategoriesPage", "Categorias da base", "organizar"),
             ("seniorUpdatesPage", "Atualizações Senior", "erp versao"),
-            ("maxibotPage", "Maxibot", "assistente bot ia"),
         ],
     },
     {
@@ -114,23 +98,6 @@ NAV_GROUPS = [
         "tone": "customer-dna",
         "items": [
             ("dashesHome", "Painéis do Dashes", "indicadores gestao dna cliente"),
-        ],
-    },
-    {
-        # Todo cadastro de parametro do Helpdesk (empresas, solicitantes, campos
-        # de abertura, SLA, respostas prontas) junto num sub-menu so, em vez de
-        # espalhado entre "Atendimento" e "Administração" — é a mesma familia de
-        # tela (configura o portal, nao atende chamado) e tende a crescer.
-        "key": "helpdesk_parametros",
-        "label": "Parâmetros do Helpdesk",
-        "icon": "icon-settings",
-        "tone": "system",
-        "items": [
-            ("portalCompanyConfigPage", "Empresas", "cadastro organizacao filial grupo", "admin"),
-            ("portalRequesterAdminPage", "Solicitantes do portal", "setor colaborador acesso", "admin"),
-            ("portalDemandFieldsConfigPage", "Campos de abertura", "formulario personalizado", "admin"),
-            ("portalDemandSlaConfigPage", "SLA e metas", "prazo politica", "admin"),
-            ("portalDemandResponsesConfigPage", "Respostas prontas", "modelo mensagem", "admin"),
         ],
     },
     {
@@ -148,6 +115,10 @@ NAV_GROUPS = [
         ],
     },
 ]
+
+
+# Itens que levam para outra área do sistema: o link abre a confirmação de troca.
+APP_SWITCH = {"portalDemandPage": "helpdesk"}
 
 
 def _is_admin(user):
@@ -186,6 +157,7 @@ def _build_item(entry, user):
         "url": url,
         "keywords": keywords,
         "icon": icon,
+        "app_switch": APP_SWITCH.get(url_name, ""),
     }
 
 
@@ -221,6 +193,7 @@ def flatten(groups):
                     "url_name": item["url_name"],
                     "group": group["label"],
                     "keywords": item["keywords"],
+                    "app_switch": item.get("app_switch", ""),
                 }
             )
     return destinations

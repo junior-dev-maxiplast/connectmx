@@ -192,6 +192,12 @@ USE_I18N = True
 
 USE_TZ = True
 
+# Entrar com Google (generalapp/google_login.py). Sem ID e segredo o botão some
+# e só o login por usuário e senha fica disponível.
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+GOOGLE_OAUTH_ALLOWED_DOMAIN = os.environ.get("GOOGLE_OAUTH_ALLOWED_DOMAIN", "maxiplast.com.br").strip()
+
 LOGIN_URL = 'loginPage'
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/main/login/"

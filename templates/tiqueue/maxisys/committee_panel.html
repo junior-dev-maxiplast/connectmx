@@ -1,0 +1,203 @@
+{% extends "tiqueue/maxisys/base.html" %}
+{% load static %}
+
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+
+{% block content %}
+<div class="mx-page-head">
+    <div>
+        <h2>Comitê Comercial · Painel</h2>
+        <p>O que aconteceu no mês e no acumulado. Justificar só o que está em "Abaixo" ou "Atenção" · mensal, até o dia 10: pré-comitê com os supervisores e comitê com a Diretoria{% if data %} · dados das {{ data.loaded_at }}{% endif %}</p>
+    </div>
+    <div class="mx-toolbar-group">
+        <span class="mx-toolbar-label">Ano</span>
+        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}">{{ item }}</a>{% endfor %}
+    </div>
+</div>
+{% include "tiqueue/maxisys/committee_nav.html" %}
+
+<div class="mx-toolbar cm-toolbar">
+    <div class="mx-toolbar-group" role="group" aria-label="Mês de análise">
+        <span class="mx-toolbar-label">Mês de análise</span>
+        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip cm-month-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}" href="{{ chip.url }}"{% if chip.running %} title="Mês em andamento: sem status"{% endif %}>{{ chip.label }}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
+    </div>
+    {% if data %}<span class="cm-toolbar-note">Tolerância "Atenção": {{ tolerance_label }} · faturamento {{ data.basis_label }}</span>{% endif %}
+</div>
+
+{% if data_error %}
+<div class="mx-alert is-bad" role="alert"><svg class="mx-ico"><use href="#mx-i-alert"/></svg><div><strong>Não foi possível montar o painel.</strong><br>{{ data_error }}</div></div>
+{% else %}
+{% if data.running %}<div class="mx-alert is-info"><svg class="mx-ico"><use href="#mx-i-info"/></svg><div>{{ data.month_label|capfirst }} ainda está em andamento: os números são parciais e os indicadores ficam sem status. O comitê analisa o último mês fechado.</div></div>{% endif %}
+
+{# Mini abas, como as abas da planilha: o painel, uma por indicador (com o status do mês), os dados e o roteiro. #}
+<div class="cm-sheets" role="tablist" aria-label="Abas do comitê" id="cmSheets">
+    {% for sheet in sheets %}<button type="button" class="cm-sheet-tab{% if forloop.first %} is-active{% endif %} is-{{ sheet.kind }}" role="tab" id="cmTab-{{ sheet.key }}" data-cm-sheet="{{ sheet.key }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" aria-controls="{% if sheet.kind == 'indicador' %}cmSheetIndicator{% else %}cmSheet-{{ sheet.key }}{% endif %}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"{% if sheet.status %} title="{{ sheet.status_label }}"{% endif %}>{% if sheet.status %}<i class="cm-dot is-{{ sheet.status }}" aria-hidden="true"></i>{% elif sheet.kind == 'painel' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-chart"/></svg>{% elif sheet.kind == 'dados' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-layers"/></svg>{% else %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-info"/></svg>{% endif %}<span>{{ sheet.label }}</span>{% if sheet.status %}<span class="mx-sr-only"> · {{ sheet.status_label }}</span>{% endif %}{% if sheet.kind == 'roteiro' and ritual.pending %}<span class="cm-tab-count" title="Itens a validar">{{ ritual.pending }}</span>{% endif %}</button>{% endfor %}
+</div>
+
+{# ---------------------------------------------------------------- Painel #}
+<section class="cm-sheet" id="cmSheet-painel" role="tabpanel" aria-labelledby="cmTab-painel">
+    <section class="mx-section">
+        <div class="mx-kpi-hero cm-status-tiles" id="cmStatusTiles"></div>
+    </section>
+
+    <section class="mx-section">
+        <article class="mx-card mx-reveal" id="cmCardIndicators" style="--i: 4">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-chart"/></svg></span><div><p class="mx-card-title">Os 9 indicadores · {{ data.month_label }}</p><p class="mx-card-sub">Real e meta do mês e do acumulado (jan até o mês) contra {{ year|add:"-1" }} · clique abre a aba do indicador; botão direito (ou o selo) abre os dados do mês, e nas colunas do acumulado, do acumulado</p></div></div>
+            <div class="mx-table-wrap" id="cmIndicators"></div>
+        </article>
+    </section>
+
+    {% if current %}
+    <section class="mx-section" id="cmCurrentSection">
+        <div class="mx-section-label">Mês corrente e pauta estratégica · {{ current.month_label }}</div>
+        <div class="mx-kpi-hero cm-current" id="cmCurrent"></div>
+    </section>
+    {% endif %}
+</section>
+
+{# ---------------------------------------------------------------- Aba do indicador (a mesma para os 9) #}
+<section class="cm-sheet" id="cmSheetIndicator" role="tabpanel" aria-labelledby="cmTab-faturamento" hidden>
+    <div class="cm-sheet-head">
+        <div class="cm-sheet-title">
+            <h3 id="cmDetailTitle">Indicador</h3>
+            <p id="cmDetailSub"></p>
+        </div>
+        <div class="cm-sheet-tools">
+            <span id="cmDetailStatus"></span>
+            <button type="button" class="mx-btn mx-btn-ghost cm-step" id="cmPrevSheet" aria-label="Indicador anterior">‹</button>
+            <button type="button" class="mx-btn mx-btn-ghost cm-step" id="cmNextSheet" aria-label="Próximo indicador">›</button>
+        </div>
+    </div>
+
+    <div class="mx-kpi-hero cm-sheet-tiles" id="cmSheetTiles"></div>
+
+    <div class="cm-sheet-grid">
+        <article class="mx-card" id="cmCardChart">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-chart"/></svg></span><div><p class="mx-card-title" id="cmChartTitle">Mês a mês</p><p class="mx-card-sub">Colunas: real de cada ano · linha: meta · clique num mês para analisá-lo</p></div></div>
+            <div class="cm-combo" id="cmDetailChart"></div>
+            <div class="mx-legend cm-combo-legend" id="cmDetailLegend"></div>
+        </article>
+        <aside class="mx-card cm-sheet-side" aria-label="Definição e justificativa">
+            <dl class="cm-facts" id="cmDetailFacts"></dl>
+            <form class="cm-note" id="cmNoteForm" autocomplete="off">
+                {% csrf_token %}
+                <label class="cm-field"><span>Justificativa do mês <small>(preenchida pelo supervisor no pré-comitê: fato e número)</small></span>
+                    <textarea class="mx-input" id="cmNoteText" rows="5" maxlength="4000" placeholder="Ex.: queda de 12% em bobina mono por parada de 9 dias na extrusora 3; carteira de 180 t para o próximo mês."></textarea>
+                </label>
+                <label class="cm-field"><span>Ação nº <small>(nº na lista de Ações e decisões; obrigatória se "Abaixo")</small></span>
+                    <input class="mx-input" id="cmNoteAction" inputmode="numeric" list="cmActionList" placeholder="nº da ação">
+                </label>
+                <datalist id="cmActionList"></datalist>
+                <div class="cm-note-tools">
+                    <button type="submit" class="mx-btn" id="cmNoteSave">Salvar justificativa</button>
+                    <a class="mx-btn mx-btn-ghost" id="cmNewAction" href="{{ actions_url }}">Criar ação</a>
+                    <span class="cm-status-text" id="cmNoteStatus" role="status" aria-live="polite"></span>
+                </div>
+            </form>
+        </aside>
+    </div>
+
+    <article class="mx-card cm-sheet-card" id="cmCardSeries">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-layers"/></svg></span><div><p class="mx-card-title">Tabela do indicador</p><p class="mx-card-sub">Real dos 3 anos, meta, real ÷ meta (R/M) e as variações entre os anos, mês a mês e no acumulado</p></div></div>
+        <div class="mx-table-wrap" id="cmDetailTable"></div>
+    </article>
+
+    <article class="mx-card cm-sheet-card" id="cmCardComposition">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-pulse"/></svg></span><div><p class="mx-card-title" id="cmCompositionTitle">O que explica o mês</p><p class="mx-card-sub" id="cmCompositionSub">O indicador do mês aberto por família, representante, unidade e cliente, contra o mesmo mês do ano anterior</p></div></div>
+        <div class="cm-composition-tools">
+            <div class="mx-segment-toggle" role="group" aria-label="Abrir por" id="cmCompositionDims"></div>
+            <span class="cm-status-text" id="cmCompositionNote" role="status" aria-live="polite"></span>
+        </div>
+        <div class="mx-table-wrap" id="cmComposition"></div>
+    </article>
+</section>
+
+{# ---------------------------------------------------------------- Dados #}
+<section class="cm-sheet" id="cmSheet-dados" role="tabpanel" aria-labelledby="cmTab-dados" hidden>
+    <article class="mx-card">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-layers"/></svg></span><div><p class="mx-card-title">Dados mensais dos indicadores · {{ year }}</p><p class="mx-card-sub">A aba "Dados" da planilha, sem digitação: o real vem do ERP e a meta do orçamento ou de "Metas e dados". Peso em toneladas; ticket e preço médio são calculados. Botão direito num mês abre os registros.</p></div></div>
+        <div class="cm-data-legend">
+            <span><i class="cm-swatch is-missing"></i>falta a meta (digitar em "Metas e dados")</span>
+            <span><i class="cm-swatch is-calc"></i>calculado</span>
+            <span><i class="cm-swatch is-typed"></i>texto azul = dado digitado</span>
+            <span><i class="cm-swatch is-month"></i>mês de análise</span>
+            <a class="mx-btn mx-btn-ghost cm-head-link" href="{{ goals_year_url }}">Editar metas</a>
+        </div>
+        <div class="mx-table-wrap cm-data-wrap" id="cmDataGrid"></div>
+    </article>
+</section>
+
+{# ---------------------------------------------------------------- Roteiro (aba "Leia-me" da planilha) #}
+<section class="cm-sheet" id="cmSheet-roteiro" role="tabpanel" aria-labelledby="cmTab-roteiro" hidden>
+    <div class="cm-ritual-intro">
+        <h3>Comitê Comercial Maxiplast</h3>
+        <p>Mensal, até o dia 10 · pré-comitê com os supervisores e comitê com a Diretoria. Cada bloco mostra a situação de {{ data.month_label }}.</p>
+    </div>
+    <div class="cm-ritual">
+        {% for moment in ritual.moments %}
+        <article class="mx-card cm-moment">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-{% if forloop.first %}users{% else %}star{% endif %}"/></svg></span><div><p class="mx-card-title">{{ moment.title }}</p><p class="mx-card-sub">{{ moment.when }} · {{ moment.minutes }} min de pauta</p></div></div>
+            <ol class="cm-blocks">
+                {% for block in moment.blocks %}
+                <li class="cm-block">
+                    <span class="cm-block-number" aria-hidden="true">{{ block.number }}</span>
+                    <div class="cm-block-main">
+                        <p class="cm-block-title"><strong>{{ block.title }}</strong> <span class="cm-minutes">{{ block.minutes }} min</span></p>
+                        <p class="cm-block-where">{{ block.where }}</p>
+                        <p class="cm-block-foot">{% if block.status %}<span class="mx-badge is-{{ block.status.tone }}">{{ block.status.text }}</span>{% endif %}{% if block.href %}<a class="cm-block-link" href="{{ block.href }}"{% if block.tab %} data-cm-open="{{ block.tab }}"{% endif %}>{% if block.tab %}Abrir a aba{% else %}Abrir{% endif %} →</a>{% endif %}</p>
+                    </div>
+                </li>
+                {% endfor %}
+            </ol>
+        </article>
+        {% endfor %}
+    </div>
+    <div class="cm-ritual cm-ritual-small">
+        <article class="mx-card">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-info"/></svg></span><div><p class="mx-card-title">Regras</p></div></div>
+            <dl class="cm-rules">{% for title, text in ritual.rules %}<div><dt>{{ title }}</dt><dd>{{ text }}</dd></div>{% endfor %}</dl>
+        </article>
+        <article class="mx-card">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-layers"/></svg></span><div><p class="mx-card-title">Preenchimento no ConnectMX</p></div></div>
+            <dl class="cm-rules">{% for title, text in ritual.fill %}<div><dt>{{ title }}</dt><dd>{{ text }}</dd></div>{% endfor %}</dl>
+        </article>
+    </div>
+    <article class="mx-card cm-checks-card">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-alert"/></svg></span><div><p class="mx-card-title">A validar antes da 1ª edição</p><p class="mx-card-sub">O que a planilha pedia para validar e como está no ConnectMX · {{ ritual.pending }} pendente{{ ritual.pending|pluralize }}</p></div></div>
+        <ul class="cm-checks">
+            {% for check in ritual.checks %}
+            <li class="is-{{ check.tone }}">
+                <span class="mx-badge is-{{ check.tone }}">{% if check.tone == 'good' %}Resolvido{% else %}Pendente{% endif %}</span>
+                <div>
+                    <strong>{{ check.title }}</strong>
+                    {% if check.sheet %}<p class="cm-check-sheet">Planilha: {{ check.sheet }}</p>{% endif %}
+                    <p>{{ check.now }}{% if check.href %} <a href="{{ check.href }}">Abrir →</a>{% endif %}</p>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+    </article>
+</section>
+
+<details class="mx-notes">
+    <summary>Como os números são calculados (e o que foi conferido contra a planilha)</summary>
+    <ul>
+        <li>Recorte do orçamento do PBIX: notas de venda da empresa 1, só os grupos de produto com meta (sem aparas, refugo e subprodutos), sem ISOLAX e sem os clientes do grupo. Faturamento = valor bruto da nota menos a devolução (sem IPI, sem bonificação). De jan/2024 a fev/2026 o faturamento ficou, na média dos meses, a 0,4% dos números da planilha, o peso a 1,1% e os pedidos a 1,7%.</li>
+        <li>Cliente = grupo de empresas (raiz do CNPJ) ou CPF: a positivação fica a 4% da planilha (por código de cliente passaria 45%). Novo: primeira compra do grupo no mês. Reativação: voltou a comprar depois de 3 meses ou mais sem comprar. Perdido: completou 3 meses sem compra no mês.</li>
+        <li>Status do mês (o da planilha): No alvo se o real alcança a meta (nos perdidos, se fica abaixo); Atenção até a tolerância; Abaixo além dela; Sem meta quando não há meta. Acumulado: soma, média (positivação e perdidos) ou a razão das somas (ticket e preço).</li>
+        <li>Metas: faturamento e peso vêm das metas do ano (Metas de Vendas ou o orçamento do PBIX: em 2026, R$ 316.377.276 e 14.682.528 kg, as mesmas da planilha mês a mês). As dos outros indicadores estão em branco na planilha e são digitadas no botão "Preencher" (coluna Meta, aba do indicador ou aba Dados) ou em "Metas e dados"; faturamento e peso também, mas só nos meses sem meta no orçamento.</li>
+        <li>Oportunidades e pedidos em risco não existem no ERP: vêm da Revisão Semanal, no botão "Preencher" do mês corrente. Sem o valor digitado, os pedidos em risco são os pedidos em atraso.</li>
+        <li>"O que explica o mês", na aba de cada indicador: o mês aberto por família, representante, unidade e cliente, contra o mesmo mês do ano anterior. Nos indicadores de clientes, o grupo conta onde comprou (nos perdidos, onde comprou pela última vez) e pode aparecer em mais de uma família.</li>
+    </ul>
+</details>
+{{ panel_payload|json_script:"cmData" }}
+{{ page_config|json_script:"cmConfig" }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not data_error %}
+<script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
+<script src="{% static '/js/committee.js' %}?v=4"></script>
+{% endif %}
+{% endblock %}

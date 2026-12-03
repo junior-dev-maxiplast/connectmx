@@ -71,6 +71,9 @@ para a navegação não competir com o formulário.
                 <svg class="mx-ico"><use href="#hd-i-list"/></svg><span class="mx-nav-text">Minhas demandas</span>
                 {% if pending_feedback_count %}<em class="mx-nav-badge" title="Avaliação pendente">{{ pending_feedback_count }}</em>{% endif %}
             </a>
+            <a class="mx-nav-item{% if portal_nav_active == 'dashboards' %} is-active{% endif %}" href="{% url 'portalDashboardsPage' %}"{% if portal_nav_active == 'dashboards' %} aria-current="page"{% endif %} title="{% if can_view_helpdesk_panel %}Painel do Helpdesk, com filtro cruzado{% else %}Gráficos dos chamados{% endif %}">
+                <svg class="mx-ico"><use href="#hd-i-chart"/></svg><span class="mx-nav-text">Dashboards</span>
+            </a>
 
             {% if can_manage_portal %}
                 <span class="mx-nav-label">Fila de TI</span>
@@ -81,11 +84,6 @@ para a navegação não competir com o formulário.
                 <a class="mx-nav-item{% if portal_nav_active == 'mine' %} is-active{% endif %}" href="{% url 'portalPendingDemandsPage' %}?view=meus" title="Chamados atribuídos a você">
                     <svg class="mx-ico"><use href="#hd-i-user"/></svg><span class="mx-nav-text">Meus chamados</span>
                 </a>
-                {% if can_view_helpdesk_panel %}
-                <a class="mx-nav-item" href="{% url 'dashesHelpdeskPage' %}" title="Painel do Helpdesk no Dashes, com filtro cruzado">
-                    <svg class="mx-ico"><use href="#hd-i-chart"/></svg><span class="mx-nav-text">Painel do Helpdesk</span>
-                </a>
-                {% endif %}
             {% endif %}
 
             {% if can_manage_portal or can_open_internal_panel %}
@@ -125,7 +123,7 @@ para a navegação não competir com o formulário.
 
             {% if can_open_internal_panel %}
                 <span class="mx-nav-label">ConnectMX</span>
-                <a class="mx-nav-item" href="{% url 'index' %}" title="Voltar ao ConnectMX">
+                <a class="mx-nav-item" href="{% url 'index' %}" title="Voltar ao ConnectMX" data-app-switch="connectmx">
                     <svg class="mx-ico"><use href="#hd-i-back"/></svg><span class="mx-nav-text">Voltar ao ConnectMX</span>
                 </a>
             {% endif %}
@@ -199,7 +197,7 @@ para a navegação não competir com o formulário.
                         <svg class="mx-ico mx-chevron"><use href="#mx-i-chevron"/></svg>
                     </summary>
                     <div class="mx-user-menu">
-                        {% if can_open_internal_panel %}<a href="{% url 'index' %}">Voltar ao ConnectMX</a>{% endif %}
+                        {% if can_open_internal_panel %}<a href="{% url 'index' %}" data-app-switch="connectmx">Voltar ao ConnectMX</a>{% endif %}
                         <form method="POST" action="{% url 'logoutPage' %}">
                             {% csrf_token %}
                             <button type="submit">Sair</button>
@@ -209,10 +207,19 @@ para a navegação não competir com o formulário.
             {% endif %}
         </div>
     </header>
-    <nav class="mx-tabs" aria-label="Página aberta">
-        <span class="mx-tab is-active" data-mx-current-tab><span data-mx-tab-label>{{ portal_page_label|default:"Portal de Chamados" }}</span></span>
+    <nav class="mx-tabs" aria-label="Áreas do Helpdesk">
+        {% if portal_nav_active == 'dashboards' %}
+            <a class="mx-tab" href="{% url 'portalDemandPage' %}"><svg class="mx-ico"><use href="#hd-i-home"/></svg>Portal de Chamados</a>
+            <span class="mx-tab is-active" aria-current="page"><svg class="mx-ico"><use href="#hd-i-chart"/></svg>Dashboards</span>
+        {% else %}
+            <span class="mx-tab is-active" data-mx-current-tab><span data-mx-tab-label>{{ portal_page_label|default:"Portal de Chamados" }}</span></span>
+            {% if not portal_topbar_focus %}
+                <a class="mx-tab" href="{% url 'portalDashboardsPage' %}" title="Gráficos dos chamados"><svg class="mx-ico"><use href="#hd-i-chart"/></svg>Dashboards</a>
+            {% endif %}
+        {% endif %}
     </nav>
 </div>
+{% include 'partials/app_switch_confirm.html' %}
 <script>
 (function () {
     /* Fecha a caixa de notificações ao clicar fora dela. */

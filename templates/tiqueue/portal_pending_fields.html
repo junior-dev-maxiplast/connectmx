@@ -1,168 +1,200 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ConnectMX | Campos do Portal</title>
-    <script src="{% static '/js/theme.js' %}"></script>
-    <link rel="stylesheet" href="{% static '/style/theme.css' %}">
-    <link rel="stylesheet" href="{% static '/style/mainQueue.css' %}">
-    <link rel="stylesheet" href="{% static '/style/supportPortal.css' %}?v=11">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    {% include 'partials/maxisys_head.html' %}
-    <link rel="stylesheet" href="{% static '/style/helpdesk.css' %}?v=2">
-</head>
-<body class="hd-body support-portal-body support-admin-queue-body">
-    {% include 'partials/helpdesk_sidebar.html' %}
+{% extends 'tiqueue/portal_params_base.html' %}
+{% block title %}Campos de abertura{% endblock %}
+{% block heading %}Campos de abertura{% endblock %}
+{% block subheading %}Perguntas extras que aparecem ao abrir um chamado, para todos ou só para alguns grupos e tipos.{% endblock %}
 
-    <div class="queue_main support-admin-page support-admin-queue-page">
-        {% include 'tiqueue/partials/portal_admin_nav.html' %}
+{% block notices %}
+    {% if field_created_flag %}<div class="hp-notice" role="status">Campo criado. Ele já aparece na abertura de novos chamados.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if field_updated_flag %}<div class="hp-notice" role="status">Campo atualizado.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if field_toggled_flag %}<div class="hp-notice" role="status">Situação do campo atualizada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if option_created_flag %}<div class="hp-notice" role="status">Opção adicionada à lista.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+    {% if option_toggled_flag %}<div class="hp-notice" role="status">Situação da opção atualizada.<button type="button" data-hp-dismiss aria-label="Fechar aviso">&times;</button></div>{% endif %}
+{% endblock %}
 
-        {% if access_denied_message %}
-            <div class="queue-banner queue-banner-danger">{{ access_denied_message }}</div>
-        {% endif %}
-        {% if field_created_flag %}
-            <div class="support-banner is-success">Campo adicional criado com sucesso para novas demandas.</div>
-        {% endif %}
-        {% if option_created_flag %}
-            <div class="support-banner is-success">Nova opção adicionada com sucesso ao campo da demanda.</div>
-        {% endif %}
+{% block content %}
+{% url 'portalDemandFieldsConfigPage' as page_url %}
+<section class="hp-card" data-hp-list="campos">
+    {% include 'tiqueue/partials/params_status_tabs.html' %}
+    <div class="hp-toolbar">
+        {% include 'tiqueue/partials/params_search.html' with placeholder="Buscar campo" %}
+        <select class="hp-select" data-hp-filter="tipo" aria-label="Filtrar por tipo de campo">
+            <option value="">Todos os tipos</option>
+            {% for value, label in field_type_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+        <span class="hp-count" data-hp-count></span>
+        <a class="hp-btn" href="{{ page_url }}?novo=1" data-hp-open="hpDrawerFieldNew"><svg aria-hidden="true"><use href="#hp-i-plus"/></svg>Novo campo</a>
+    </div>
 
-        {% if can_manage %}
-            <section class="queue-dashboard support-pending-dashboard">
-                <article class="queue-dashboard-card support-pending-metric is-highlight">
-                    <span class="queue-dashboard-label">Campos extras</span>
-                    <strong class="queue-dashboard-value">{{ summary.custom_fields }}</strong>
-                </article>
-                <article class="queue-dashboard-card support-pending-metric">
-                    <span class="queue-dashboard-label">Pendentes</span>
-                    <strong class="queue-dashboard-value">{{ summary.pending }}</strong>
-                </article>
-                <article class="queue-dashboard-card support-pending-metric">
-                    <span class="queue-dashboard-label">SLA</span>
-                    <strong class="queue-dashboard-value">{{ summary.sla_policies }}</strong>
-                </article>
-                <article class="queue-dashboard-card support-pending-metric">
-                    <span class="queue-dashboard-label">Respostas</span>
-                    <strong class="queue-dashboard-value">{{ summary.canned_responses }}</strong>
-                </article>
-            </section>
-
-            <section class="support-card support-admin-section support-portal-field-shell">
-                <div class="support-card-head">
-                    <div>
-                        <span class="support-kicker">Abertura inteligente</span>
-                        <h2>Campos adicionais da demanda</h2>
-                    </div>
-                </div>
-
-                <form method="POST" class="support-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="form_type" value="create_custom_field">
-                    <div class="support-form-grid">
-                        <div class="support-field">
-                            <label for="{{ custom_field_form.label.id_for_label }}">{{ custom_field_form.label.label }}</label>
-                            {{ custom_field_form.label }}
-                            {% if custom_field_form.label.errors %}<div class="support-field-error">{{ custom_field_form.label.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ custom_field_form.field_type.id_for_label }}">{{ custom_field_form.field_type.label }}</label>
-                            {{ custom_field_form.field_type }}
-                            {% if custom_field_form.field_type.errors %}<div class="support-field-error">{{ custom_field_form.field_type.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ custom_field_form.placeholder.id_for_label }}">{{ custom_field_form.placeholder.label }}</label>
-                            {{ custom_field_form.placeholder }}
-                            {% if custom_field_form.placeholder.errors %}<div class="support-field-error">{{ custom_field_form.placeholder.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ custom_field_form.initial_option_label.id_for_label }}">{{ custom_field_form.initial_option_label.label }}</label>
-                            {{ custom_field_form.initial_option_label }}
-                            {% if custom_field_form.initial_option_label.errors %}<div class="support-field-error">{{ custom_field_form.initial_option_label.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ custom_field_form.task_groups.id_for_label }}">{{ custom_field_form.task_groups.label }}</label>
-                            {{ custom_field_form.task_groups }}
-                            {% if custom_field_form.task_groups.errors %}<div class="support-field-error">{{ custom_field_form.task_groups.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field">
-                            <label for="{{ custom_field_form.task_types.id_for_label }}">{{ custom_field_form.task_types.label }}</label>
-                            {{ custom_field_form.task_types }}
-                            {% if custom_field_form.task_types.errors %}<div class="support-field-error">{{ custom_field_form.task_types.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <div class="support-field support-field-span-2">
-                            <label for="{{ custom_field_form.help_text.id_for_label }}">{{ custom_field_form.help_text.label }}</label>
-                            {{ custom_field_form.help_text }}
-                            {% if custom_field_form.help_text.errors %}<div class="support-field-error">{{ custom_field_form.help_text.errors|join:", " }}</div>{% endif %}
-                        </div>
-                        <label class="support-inline-checkbox support-field-span-2">
-                            {{ custom_field_form.is_required }}
-                            <span>{{ custom_field_form.is_required.label }}</span>
-                        </label>
-                    </div>
-                    <div class="support-form-actions">
-                        <button type="submit" class="queue-primary-btn">Adicionar campo</button>
-                    </div>
-                </form>
-            </section>
-
-            {% if portal_custom_field_rows %}
-                <section class="support-portal-field-cards">
-                    {% for row in portal_custom_field_rows %}
-                        <article class="support-portal-field-card">
-                            <div class="support-portal-field-card-head">
-                                <strong>{{ row.field.label }}</strong>
-                                <div class="support-portal-field-card-badges">
-                                    <span class="support-chip is-soft" style="--chip-color: #435799;">{{ row.field.get_field_type_display }}</span>
-                                    {% if row.field.is_required %}
-                                        <span class="support-chip is-soft" style="--chip-color: #b56a2d;">Obrigatório</span>
-                                    {% endif %}
-                                </div>
-                            </div>
-                            {% if row.field.help_text %}
-                                <p>{{ row.field.help_text }}</p>
-                            {% endif %}
-                            <div class="support-inline-pills">
-                                {% for group in row.field.task_groups.all %}
-                                    <span class="support-meta-pill">{{ group.name }}</span>
-                                {% empty %}
-                                    <span class="support-meta-pill">Todos os grupos</span>
-                                {% endfor %}
-                                {% for task_type in row.field.task_types.all %}
-                                    <span class="support-meta-pill">{{ task_type.name }}</span>
-                                {% endfor %}
-                            </div>
-                            {% if row.field.field_type == "select" %}
-                                <div class="support-portal-field-options">
-                                    {% for option in row.field.options.all %}
-                                        <span class="support-meta-pill">{{ option.label }}</span>
-                                    {% empty %}
-                                        <span class="support-meta-pill">Sem opções</span>
-                                    {% endfor %}
-                                </div>
-                                <form method="POST" class="support-portal-option-form">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="form_type" value="create_custom_option">
-                                    <input type="hidden" name="field_id" value="{{ row.field.id }}">
-                                    <div class="support-field">
-                                        <label for="{{ row.option_form.label.id_for_label }}">{{ row.option_form.label.label }}</label>
-                                        {{ row.option_form.label }}
-                                        {% if row.option_form.label.errors %}<div class="support-field-error">{{ row.option_form.label.errors|join:", " }}</div>{% endif %}
-                                    </div>
-                                    <button type="submit" class="queue-secondary-btn">Salvar opção</button>
-                                </form>
-                            {% endif %}
-                        </article>
+    {% if custom_fields %}
+        <div class="hp-table-wrap">
+            <table class="hp-table">
+                <thead>
+                    <tr>
+                        <th>Campo</th>
+                        <th>Tipo</th>
+                        <th class="hp-hide-sm">Aparece em</th>
+                        <th>Preenchimento</th>
+                        <th class="hp-num">Opções</th>
+                        <th>Situação</th>
+                        <th aria-label="Ações"></th>
+                    </tr>
+                </thead>
+                <tbody>{% spaceless %}
+                    {% for definition in custom_fields %}
+                        <tr data-hp-row data-id="{{ definition.pk }}" tabindex="0"
+                            data-status="{{ definition.is_active|yesno:'ativo,inativo' }}"
+                            data-f-tipo="{{ definition.field_type }}"
+                            data-search="{{ definition.label }} {{ definition.help_text|default:'' }} {{ definition.scope_label }}"
+                            data-href="{{ page_url }}?edit={{ definition.pk }}"
+                            class="{% if not definition.is_active %}is-inactive{% endif %}{% if editing_field.pk == definition.pk %} is-editing{% endif %}">
+                            <td>
+                                <span class="hp-name">{{ definition.label }}</span>
+                                {% if definition.help_text %}<span class="hp-sub">{{ definition.help_text }}</span>{% endif %}
+                            </td>
+                            <td class="hp-nowrap">{{ definition.get_field_type_display }}</td>
+                            <td class="hp-hide-sm"><span class="hp-sub" title="{{ definition.scope_label }}">{{ definition.scope_label }}</span></td>
+                            <td>{% if definition.is_required %}<span class="hp-chip is-warn">Obrigatório</span>{% else %}<span class="hp-chip">Opcional</span>{% endif %}</td>
+                            <td class="hp-num">{% if definition.field_type == 'select' %}{{ definition.active_option_total }}{% else %}<span class="hp-dash">—</span>{% endif %}</td>
+                            <td><span class="hp-chip {% if definition.is_active %}is-on{% else %}is-off{% endif %}">{{ definition.is_active|yesno:"Ativo,Inativo" }}</span></td>
+                            <td class="hp-actions">
+                                <a class="hp-icon-btn" href="{{ page_url }}?edit={{ definition.pk }}" title="Editar" aria-label="Editar {{ definition.label }}"><svg><use href="#hp-i-edit"/></svg></a>
+                                {% include 'tiqueue/partials/params_toggle.html' with form_type="toggle_custom_field" id_name="field_id" id_value=definition.pk is_active=definition.is_active confirm="O campo deixa de aparecer na abertura de chamados. As respostas já gravadas continuam nos chamados." %}
+                            </td>
+                        </tr>
                     {% endfor %}
-                </section>
-            {% else %}
-                <div class="support-empty compact">
-                    <strong>Nenhum campo extra configurado</strong>
-                    <span>Cadastre aqui as novas informações que deverão aparecer ao abrir a demanda.</span>
+                    <tr class="hp-empty-row" data-hp-empty hidden><td colspan="7">Nenhum campo com esses filtros.</td></tr>
+                {% endspaceless %}</tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="hp-empty">
+            <strong>Nenhum campo extra configurado</strong>
+            <span>Cadastre as informações que o solicitante deve preencher ao abrir o chamado.</span>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block drawers %}
+{% url 'portalDemandFieldsConfigPage' as page_url %}
+
+{# --------------------------------------------------------------- novo campo #}
+<aside class="hp-drawer" id="hpDrawerFieldNew" role="dialog" aria-modal="true" aria-labelledby="hpDrawerFieldNewTitle"
+       data-mode="create" data-clean-url="{{ page_url }}"
+       {% if custom_field_form.errors or start_new %}data-open{% endif %} hidden>
+    <div class="hp-drawer-head">
+        <div>
+            <small>Campo de abertura</small>
+            <h2 id="hpDrawerFieldNewTitle">Novo campo</h2>
+            <p>O tipo não muda depois de criado.</p>
+        </div>
+        <button type="button" class="hp-icon-btn" data-hp-close aria-label="Fechar"><svg><use href="#hp-i-close"/></svg></button>
+    </div>
+    <form method="POST" action="{{ page_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="create_custom_field">
+        <div class="hp-drawer-body">
+            {% if custom_field_form.non_field_errors %}<div class="hp-notice is-danger">{{ custom_field_form.non_field_errors|join:" " }}</div>{% endif %}
+            <div class="hd-form-grid">
+                {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.label wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.field_type %}
+                {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.placeholder help="Exemplo exibido dentro do campo vazio." %}
+                <div class="hp-span" data-hp-select-only="{{ custom_field_form.field_type.id_for_label }}">
+                    {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.initial_option_label help="As demais opções você cadastra depois, na edição do campo." %}
+                </div>
+                {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.help_text wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.task_groups help="Nenhum marcado: aparece para todos." %}
+                {% include 'tiqueue/partials/params_field.html' with field=custom_field_form.task_types help="Ctrl+clique marca mais de um." %}
+                {% include 'tiqueue/partials/params_check.html' with field=custom_field_form.is_required %}
+            </div>
+        </div>
+        <div class="hp-drawer-foot">
+            <button type="button" class="hp-btn is-ghost" data-hp-close>Cancelar</button>
+            <button type="submit" class="hp-btn" data-busy-label="Salvando…">Criar campo</button>
+        </div>
+    </form>
+</aside>
+
+{# ----------------------------------------------------------- editar campo #}
+{% if editing_field %}
+<aside class="hp-drawer" id="hpDrawerFieldEdit" role="dialog" aria-modal="true" aria-labelledby="hpDrawerFieldEditTitle"
+       data-mode="edit" data-clean-url="{{ page_url }}" data-open hidden>
+    <div class="hp-drawer-head">
+        <div>
+            <small>Campo de abertura</small>
+            <h2 id="hpDrawerFieldEditTitle">{{ editing_field.label }}</h2>
+            {% if not editing_field.is_active %}<p>Campo desativado: não aparece na abertura de chamados.</p>{% endif %}
+        </div>
+        <button type="button" class="hp-icon-btn" data-hp-close aria-label="Fechar"><svg><use href="#hp-i-close"/></svg></button>
+    </div>
+    <form method="POST" action="{{ page_url }}?edit={{ editing_field.pk }}">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="update_custom_field">
+        <input type="hidden" name="field_id" value="{{ editing_field.pk }}">
+        <div class="hp-drawer-body">
+            {% if field_edit_form.non_field_errors %}<div class="hp-notice is-danger">{{ field_edit_form.non_field_errors|join:" " }}</div>{% endif %}
+            <div class="hd-form-grid">
+                {% include 'tiqueue/partials/params_field.html' with field=field_edit_form.label wide=True %}
+                <div class="hd-field">
+                    <label>Tipo do campo</label>
+                    <span class="hp-readonly">{{ editing_field.get_field_type_display }}</span>
+                </div>
+                {% include 'tiqueue/partials/params_field.html' with field=field_edit_form.placeholder %}
+                {% include 'tiqueue/partials/params_field.html' with field=field_edit_form.help_text wide=True %}
+                {% include 'tiqueue/partials/params_field.html' with field=field_edit_form.task_groups help="Nenhum marcado: aparece para todos." %}
+                {% include 'tiqueue/partials/params_field.html' with field=field_edit_form.task_types help="Ctrl+clique marca mais de um." %}
+                {% include 'tiqueue/partials/params_check.html' with field=field_edit_form.is_required %}
+            </div>
+
+            {% if editing_field.field_type == 'select' %}
+                <div class="hp-drawer-section">
+                    <h3>Opções da lista</h3>
+                    <ul class="hp-options">
+                        {% for option in editing_options %}
+                            <li class="{% if not option.is_active %}is-inactive{% endif %}">
+                                <span>{{ option.label }}</span>
+                                {% if option.is_active %}
+                                    <button type="submit" form="hpOptionToggle{{ option.pk }}" class="hp-icon-btn is-danger" title="Desativar opção" aria-label="Desativar a opção {{ option.label }}"><svg><use href="#hp-i-off"/></svg></button>
+                                {% else %}
+                                    <button type="submit" form="hpOptionToggle{{ option.pk }}" class="hp-icon-btn is-good" title="Reativar opção" aria-label="Reativar a opção {{ option.label }}"><svg><use href="#hp-i-on"/></svg></button>
+                                {% endif %}
+                            </li>
+                        {% empty %}
+                            <li><span class="hp-dash">Nenhuma opção ainda.</span></li>
+                        {% endfor %}
+                    </ul>
+                    <div class="hp-inline-form">
+                        <div class="hd-field">
+                            <label for="hpOptionLabel">Nova opção</label>
+                            <input type="text" id="hpOptionLabel" name="{{ option_form.label.html_name }}" form="hpOptionAdd" maxlength="80" required value="{{ option_form.label.value|default:'' }}">
+                            {% for error in option_form.label.errors %}<span class="hd-field-error">{{ error }}</span>{% endfor %}
+                        </div>
+                        <button type="submit" class="hp-btn is-ghost" form="hpOptionAdd">Adicionar</button>
+                    </div>
                 </div>
             {% endif %}
-        {% endif %}
-    </div>
-</body>
-</html>
+        </div>
+        <div class="hp-drawer-foot">
+            <button type="button" class="hp-btn is-ghost" data-hp-close>Cancelar</button>
+            <button type="submit" class="hp-btn" data-busy-label="Salvando…">Salvar alterações</button>
+        </div>
+    </form>
+
+    {# Formulários das opções ficam fora do formulário principal (HTML não aninha forms); os campos acima apontam para eles. #}
+    {% if editing_field.field_type == 'select' %}
+        <form id="hpOptionAdd" method="POST" action="{{ page_url }}?edit={{ editing_field.pk }}" hidden>
+            {% csrf_token %}
+            <input type="hidden" name="form_type" value="create_custom_option">
+            <input type="hidden" name="field_id" value="{{ editing_field.pk }}">
+        </form>
+        {% for option in editing_options %}
+            <form id="hpOptionToggle{{ option.pk }}" method="POST" action="{{ page_url }}?edit={{ editing_field.pk }}" hidden>
+                {% csrf_token %}
+                <input type="hidden" name="form_type" value="toggle_custom_option">
+                <input type="hidden" name="option_id" value="{{ option.pk }}">
+            </form>
+        {% endfor %}
+    {% endif %}
+</aside>
+{% endif %}
+{% endblock %}

@@ -67,18 +67,26 @@ class NavigationCatalogTests(TestCase):
             [
                 "Início",
                 "Atendimento",
-                "Helpdesk",
                 "Projetos",
                 "Operação",
                 "Conhecimento",
                 "ConnectMX Dashes",
-                "Parâmetros do Helpdesk",
                 "Administração",
             ],
         )
         # Nenhum grupo vira o balde que "Funcionalidades" era (39 itens).
         for group in build_menu(admin):
             self.assertLessEqual(len(group["items"]), 12, group["label"])
+
+    def test_helpdesk_has_a_single_entry_that_asks_before_switching(self):
+        """O Helpdesk é ferramenta à parte: um link só no ConnectMX, com confirmação."""
+        admin = make_user("troca", is_system_admin=True)
+        items = [item for group in build_menu(admin) for item in group["items"]]
+        helpdesk_urls = [item for item in items if item["url"].startswith(("/portal/", "/knowledge/", "/maxibot/"))]
+
+        self.assertEqual([item["url_name"] for item in helpdesk_urls], ["portalDemandPage"])
+        self.assertEqual(helpdesk_urls[0]["label"], "Helpdesk")
+        self.assertEqual(helpdesk_urls[0]["app_switch"], "helpdesk")
 
     def test_flatten_carries_the_group_for_the_palette(self):
         admin = make_user("plano", is_system_admin=True)

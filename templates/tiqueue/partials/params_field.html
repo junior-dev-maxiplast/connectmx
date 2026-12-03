@@ -1,0 +1,7 @@
+{# Campo de formulário das gavetas de parâmetros: field, wide (bool), help (texto). #}
+<div class="hd-field{% if wide %} is-wide{% endif %}">
+    <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required and not field.field.disabled %} <span aria-hidden="true">*</span>{% endif %}</label>
+    {{ field }}
+    {% if help %}<small class="hp-help">{{ help }}</small>{% endif %}
+    {% for error in field.errors %}<span class="hd-field-error">{{ error }}</span>{% endfor %}
+</div>

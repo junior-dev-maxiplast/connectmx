@@ -358,7 +358,7 @@ class PortalDemandCustomFieldCreateForm(forms.Form):
         label="Tipo do campo",
         widget=forms.Select(attrs={"class": "queue-select"}),
     )
-    placeholder = forms.CharField(max_length=160, required=False, label="Placeholder")
+    placeholder = forms.CharField(max_length=160, required=False, label="Texto de exemplo")
     help_text = forms.CharField(max_length=240, required=False, label="Texto de apoio")
     task_groups = forms.ModelMultipleChoiceField(
         queryset=TaskGroup.objects.none(),
@@ -381,7 +381,15 @@ class PortalDemandCustomFieldCreateForm(forms.Form):
         self.fields["task_types"].queryset = TaskType.objects.select_related("group").order_by("group__name", "name")
 
     def clean_label(self):
-        return (self.cleaned_data.get("label") or "").strip()
+        label = (self.cleaned_data.get("label") or "").strip()
+        # O nome é único no banco: sem esta checagem o cadastro repetido caía num erro 500.
+        duplicated = PortalDemandCustomField.objects.filter(label__iexact=label)
+        instance = getattr(self, "instance", None)
+        if instance is not None:
+            duplicated = duplicated.exclude(pk=instance.pk)
+        if label and duplicated.exists():
+            raise forms.ValidationError("Já existe um campo com este nome.")
+        return label
 
     def clean_placeholder(self):
         return (self.cleaned_data.get("placeholder") or "").strip()
@@ -394,15 +402,51 @@ class PortalDemandCustomFieldCreateForm(forms.Form):
 
     def clean(self):
         cleaned = super().clean()
-        selected_groups = list(cleaned.get("task_groups") or [])
-        selected_types = list(cleaned.get("task_types") or [])
         if cleaned.get("field_type") == PortalDemandCustomField.FIELD_SELECT and not cleaned.get("initial_option_label"):
             self.add_error("initial_option_label", "Informe ao menos a primeira opção para campos do tipo lista.")
+        self._check_scope(cleaned)
+        return cleaned
+
+    def _check_scope(self, cleaned):
+        selected_groups = list(cleaned.get("task_groups") or [])
+        selected_types = list(cleaned.get("task_types") or [])
         if selected_groups and selected_types:
             group_ids = {group.id for group in selected_groups}
             invalid_types = [task_type.name for task_type in selected_types if task_type.group_id not in group_ids]
             if invalid_types:
                 self.add_error("task_types", "Existem tipos fora dos grupos selecionados: " + ", ".join(invalid_types) + ".")
+
+
+class PortalDemandCustomFieldUpdateForm(PortalDemandCustomFieldCreateForm):
+    """Edição de um campo de abertura já cadastrado.
+
+    O tipo fica travado: as respostas já gravadas nos chamados dependem dele. As
+    opções de um campo do tipo lista são cuidadas à parte, na mesma gaveta.
+    """
+
+    def __init__(self, *args, instance=None, **kwargs):
+        self.instance = instance
+        if instance is not None:
+            kwargs.setdefault(
+                "initial",
+                {
+                    "label": instance.label,
+                    "field_type": instance.field_type,
+                    "placeholder": instance.placeholder or "",
+                    "help_text": instance.help_text or "",
+                    "is_required": instance.is_required,
+                    "task_groups": list(instance.task_groups.values_list("pk", flat=True)),
+                    "task_types": list(instance.task_types.values_list("pk", flat=True)),
+                },
+            )
+        super().__init__(*args, **kwargs)
+        self.fields["field_type"].disabled = True
+        self.fields["field_type"].required = False
+        del self.fields["initial_option_label"]
+
+    def clean(self):
+        cleaned = forms.Form.clean(self)
+        self._check_scope(cleaned)
         return cleaned
 
 

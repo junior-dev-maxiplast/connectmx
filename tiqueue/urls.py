@@ -2,7 +2,7 @@ from django.urls import path
 from django.views.generic import RedirectView
 
 from . import drill_views, helpdesk_views, intel_views, management_views, panel_views, views
-from . import budget_views, sales_goals_views
+from . import budget_views, committee_views, portal_dashboard_views, sales_goals_views
 
 urlpatterns = [
     path('portal/chamados/exportar/', views.portalDemandsExport, name='portalDemandsExport'),
@@ -57,6 +57,16 @@ urlpatterns = [
     # Orçamento: meta x faturado x previsão, recriado do PBIX "2. ORÇAMENTO 2026" (tiqueue/budget_views.py).
     path('dashes/orcamento/', budget_views.dashesBudgetPanel, name='dashesBudgetPanel'),
     path('dashes/orcamento/detalhe/', budget_views.dashesBudgetPanelDetail, name='dashesBudgetPanelDetail'),
+    # Comitê Comercial: os 9 indicadores da planilha do comitê, justificativas, ações e decisões (tiqueue/committee_views.py).
+    path('dashes/comite/', committee_views.dashesCommitteePanel, name='dashesCommitteePanel'),
+    path('dashes/comite/detalhe/', committee_views.dashesCommitteeDetail, name='dashesCommitteeDetail'),
+    path('dashes/comite/justificativa/', committee_views.dashesCommitteeNoteSave, name='dashesCommitteeNoteSave'),
+    path('dashes/comite/acoes/', committee_views.dashesCommitteeActions, name='dashesCommitteeActions'),
+    path('dashes/comite/acoes/salvar/', committee_views.dashesCommitteeActionSave, name='dashesCommitteeActionSave'),
+    path('dashes/comite/top-clientes/', committee_views.dashesCommitteeTopCustomers, name='dashesCommitteeTopCustomers'),
+    path('dashes/comite/metas/', committee_views.dashesCommitteeGoals, name='dashesCommitteeGoals'),
+    path('dashes/comite/metas/salvar/', committee_views.dashesCommitteeGoalsSave, name='dashesCommitteeGoalsSave'),
+    path('dashes/comite/ata/', committee_views.dashesCommitteeMinutes, name='dashesCommitteeMinutes'),
     # Painéis-padrão animados (tiqueue/panel_views.py).
     path('dashes/vendas/', panel_views.dashesSalesPanel, name='dashesSalesPanel'),
     path('dashes/financeiro/', panel_views.dashesReceivablesPanel, name='dashesReceivablesPanel'),
@@ -118,6 +128,8 @@ urlpatterns = [
     path('portal/chamados/api/ai/<int:demand_id>/routing-context/', views.portalDemandAiRoutingContextApi, name='portalDemandAiRoutingContextApi'),
     path('portal/chamados/api/ai/<int:demand_id>/apply-routing/', views.portalDemandAiRoutingApplyApi, name='portalDemandAiRoutingApplyApi'),
     path('portal/chamados/minhas/', views.portalMyDemandsPage, name='portalMyDemandsPage'),
+    path('portal/dashboards/', portal_dashboard_views.portalDashboardsPage, name='portalDashboardsPage'),
+    path('portal/dashboards/chamados/', portal_dashboard_views.portalDashboardsTickets, name='portalDashboardsTickets'),
     path('portal/notificacoes/<int:pk>/abrir/', views.portalNotificationOpen, name='portalNotificationOpen'),
     path('portal/notificacoes/marcar-lidas/', views.portalNotificationsMarkAllRead, name='portalNotificationsMarkAllRead'),
     path('portal/chamados/pendentes/', views.portalPendingDemandsPage, name='portalPendingDemandsPage'),

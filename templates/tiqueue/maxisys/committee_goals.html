@@ -1,0 +1,54 @@
+{% extends "tiqueue/maxisys/base.html" %}
+{% load static %}
+
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+
+{% block content %}
+<div class="mx-page-head">
+    <div>
+        <h2>Comitê Comercial · Metas e dados</h2>
+        <p>Metas dos indicadores que o ERP não tem, números da Revisão Semanal e o que ainda falta validar para o comitê. Tudo fica no ConnectMX (o ERP não é tocado).</p>
+    </div>
+    <div class="mx-toolbar-group">
+        <span class="mx-toolbar-label">Ano</span>
+        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="?ano={{ item }}">{{ item }}</a>{% endfor %}
+    </div>
+</div>
+{% include "tiqueue/maxisys/committee_nav.html" %}
+{% if data_error %}<div class="mx-alert is-warn" role="alert"><svg class="mx-ico"><use href="#mx-i-alert"/></svg><div>{{ data_error }}</div></div>{% endif %}
+
+<section class="mx-section">
+    <article class="mx-card" id="cmGoalsCard">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-target"/></svg></span><div><p class="mx-card-title">Dados digitados · {{ year }}</p><p class="mx-card-sub">O que não sai de consulta: as metas que o ERP não tem (faturamento e peso só nos meses sem meta no orçamento; os outros ficam travados) e os números da Revisão Semanal · sem meta, o indicador fica "Sem meta" · ticket e preço médio saem das metas de faturamento, peso e pedidos · Tab e Enter andam pela grade; colar do Excel preenche a linha · no Painel, o botão "Preencher" abre o mesmo dado</p></div></div>
+        {% csrf_token %}
+        <div class="mx-table-wrap cm-grid-wrap" id="cmGoalsGrid"></div>
+        <div class="cm-form-tools">
+            <label class="cm-field cm-inline"><span>Tolerância "Atenção" (%)</span><input class="mx-input cm-small" id="cmTolerance" inputmode="decimal"></label>
+            <button type="button" class="mx-btn" id="cmGoalsSave">Salvar metas e números</button>
+            <span class="cm-status-text" id="cmGoalsStatus" role="status" aria-live="polite"></span>
+        </div>
+    </article>
+</section>
+
+<section class="mx-section">
+    <div class="mx-grid mx-grid-2">
+        <article class="mx-card" id="cmErpGoalsCard">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-chart"/></svg></span><div><p class="mx-card-title">Metas de faturamento e peso · {{ year }}</p><p class="mx-card-sub">Vêm de Metas de Vendas (USU_TORCMET) ou do orçamento do PBIX · {{ erp_basis }} · <a href="{{ sales_goals_url }}?ano={{ year }}">alterar em Metas de Vendas</a></p></div></div>
+            <div class="mx-table-wrap" id="cmErpGoals"></div>
+        </article>
+        <article class="mx-card" id="cmGapsCard">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-alert"/></svg></span><div><p class="mx-card-title">O que falta ou precisa de validação</p><p class="mx-card-sub">Da conferência dos números do ERP com a planilha do comitê (jan/2024 a fev/2026)</p></div></div>
+            <ul class="mx-list cm-gaps">
+                {% for title, text in gaps %}<li><svg class="mx-ico"><use href="#mx-i-info"/></svg><div class="mx-list-main"><strong>{{ title }}</strong><small>{{ text }}</small></div></li>{% endfor %}
+            </ul>
+        </article>
+    </div>
+</section>
+{{ erp_rows|json_script:"cmErpRows" }}
+{{ page_config|json_script:"cmConfig" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
+<script src="{% static '/js/committee.js' %}?v=4"></script>
+{% endblock %}

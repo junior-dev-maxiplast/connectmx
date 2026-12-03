@@ -321,7 +321,9 @@ class HelpdeskShellTests(PortalWorkflowTestCase):
         self.assertIn("MaxiSys · Helpdesk", html)
         self.assertIn(reverse("knowledgeConsultPage"), html)
         self.assertIn(reverse("maxibotPage"), html)
-        self.assertIn(reverse("dashesHelpdeskPage"), html)
+        # O painel abre dentro do Helpdesk (aba Dashboards), sem mandar para o Dashes.
+        self.assertIn(reverse("portalDashboardsPage"), html)
+        self.assertNotIn(reverse("dashesHelpdeskPage"), html)
         # Parâmetros são só de administrador.
         self.assertNotIn(reverse("portalDemandSlaConfigPage"), html)
 

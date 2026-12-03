@@ -33,6 +33,7 @@ from .portal_forms import (
     PortalCompanyForm,
     PortalDemandForm,
     PortalDemandCustomFieldCreateForm,
+    PortalDemandCustomFieldUpdateForm,
     PortalDemandCustomFieldOptionForm,
     PortalDemandFeedbackForm,
     PortalDemandReplyForm,
@@ -118,6 +119,7 @@ from .models import TaskType, TaskGroup
 from . import services as service
 from django.http import JsonResponse, HttpResponse
 from django.contrib.auth import REDIRECT_FIELD_NAME, authenticate, login
+from generalapp.google_login import google_error_message, google_login_enabled
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -2904,6 +2906,11 @@ def _portal_requester_account_record(user):
     return account
 
 
+def _portal_can_view_helpdesk_panel(user):
+    """Painel do Helpdesk (o completo, com filtro cruzado): quem atende e tem o painel liberado."""
+    return bool(_portal_can_attend(user) and allowed_dashboards(user).filter(slug="helpdesk").exists())
+
+
 def _portal_topbar_context(user, active, label, focus=False):
     """Barra do portal montada por papel.
 
@@ -2927,9 +2934,7 @@ def _portal_topbar_context(user, active, label, focus=False):
         "portal_unassigned_count": (
             PortalDemand.objects.filter(status=PortalDemand.STATUS_PENDING).count() if can_attend else 0
         ),
-        "can_view_helpdesk_panel": bool(
-            can_attend and allowed_dashboards(user).filter(slug="helpdesk").exists()
-        ),
+        "can_view_helpdesk_panel": _portal_can_view_helpdesk_panel(user),
         "portal_page_label": label,
         "portal_nav_active": active,
         "portal_topbar_focus": bool(focus),
@@ -3256,6 +3261,61 @@ def _portal_sla_metric(label, due_at, completed_at=None, paused=False):
     }
 
 
+# Faixas de consumo do SLA usadas pra pintar a linha na Entrada de Chamados:
+# (limite mínimo em %, sufixo da classe). Quanto mais estourado, mais vermelho.
+_PORTAL_SLA_HEAT_TIERS = (
+    (300, "late-4"),
+    (200, "late-3"),
+    (150, "late-2"),
+    (100, "late-1"),
+    (90, "warn-2"),
+    (75, "warn-1"),
+    (50, "watch"),
+)
+
+
+def _portal_sla_consumed_percent(demand, now=None):
+    """Percentual do prazo vigente já consumido (primeira resposta enquanto o
+    chamado está na fila, resolução depois de assumido). None quando não há
+    prazo correndo (sem política, pausado, concluído)."""
+    if demand.status == PortalDemand.STATUS_PENDING:
+        due_at = demand.first_response_due_at
+        minutes_attr = "first_response_minutes"
+    elif demand.status == PortalDemand.STATUS_ASSUMED:
+        due_at = demand.resolution_due_at
+        minutes_attr = "resolution_minutes"
+    else:
+        return None
+    if not due_at:
+        return None
+    now = now or timezone.now()
+    policy = getattr(demand, "sla_policy", None)
+    # O prazo é empurrado pra frente pelo tempo em que o chamado ficou
+    # aguardando o solicitante, então a janela "útil" é a da política;
+    # sem política, cai na distância entre abertura e prazo.
+    window_minutes = int(getattr(policy, minutes_attr, 0) or 0) if policy else 0
+    if window_minutes <= 0 and demand.created_at:
+        window_minutes = int((due_at - demand.created_at).total_seconds() // 60)
+    if window_minutes <= 0:
+        return None
+    remaining_minutes = (due_at - now).total_seconds() / 60
+    return max(0, round((window_minutes - remaining_minutes) / window_minutes * 100))
+
+
+def _portal_apply_sla_heat(demand, now=None):
+    percent = _portal_sla_consumed_percent(demand, now=now)
+    demand.sla_consumed_percent = percent
+    demand.sla_heat_css = ""
+    if percent is None:
+        demand.sla_consumed_label = ""
+        return
+    for threshold, suffix in _PORTAL_SLA_HEAT_TIERS:
+        if percent >= threshold:
+            demand.sla_heat_css = f"is-sla-{suffix}"
+            break
+    demand.sla_consumed_label = f"{percent}% do SLA consumido" if percent <= 100 else f"SLA estourado ({percent}% do prazo)"
+
+
 def _portal_metric_chip_css(metric_css):
     mapping = {
         "is-success": "is-completed",
@@ -3374,43 +3434,6 @@ def _portal_pending_summary_data(pending_demands):
         "high_attention": high_attention,
         "due_today": due_today,
         "auto_assignable": auto_assignable,
-    }
-
-
-def _portal_admin_operational_overview():
-    open_demands = list(
-        PortalDemand.objects.filter(status__in=PortalDemand.OPEN_STATUSES)
-        .select_related("requester", "assigned_to", "task_group", "task_type", "sla_policy", "sla_policy__default_attendant")
-        .order_by("created_at", "id")
-    )
-    _decorate_portal_demands(open_demands)
-    open_demands.sort(key=lambda demand: (-getattr(demand, "triage_score", 0), demand.created_at, demand.id))
-
-    critical_demands = [demand for demand in open_demands if getattr(demand, "triage_label", "") == "Critica"]
-    high_attention_demands = [
-        demand for demand in open_demands if getattr(demand, "triage_label", "") in {"Critica", "Alta"}
-    ]
-    pending_demands = [demand for demand in open_demands if demand.status == PortalDemand.STATUS_PENDING]
-    assumed_demands = [demand for demand in open_demands if demand.status == PortalDemand.STATUS_ASSUMED]
-
-    spotlight_demands = critical_demands[:3] if critical_demands else high_attention_demands[:3]
-    spotlight_title = "Demandas críticas agora" if critical_demands else "Demandas que exigem atenção"
-    spotlight_empty = (
-        "Nenhuma demanda crítica no momento. As próximas do SLA continuam monitoradas aqui."
-        if not critical_demands
-        else ""
-    )
-
-    return {
-        "critical_count": len(critical_demands),
-        "high_attention_count": len(high_attention_demands),
-        "pending_count": len(pending_demands),
-        "assumed_count": len(assumed_demands),
-        "spotlight_title": spotlight_title,
-        "spotlight_demands": spotlight_demands,
-        "spotlight_empty": spotlight_empty,
-        "critical_queue_url": f"{reverse('portalPendingDemandsPage')}?urgency=critica&sort=urgency",
-        "attention_queue_url": f"{reverse('portalPendingDemandsPage')}?urgency=alta&sort=urgency",
     }
 
 
@@ -4109,6 +4132,7 @@ def _decorate_portal_demands(demands):
             demand.sla_next_label = "Resolucao"
             demand.sla_next_display = demand.resolution_due_display
             demand.sla_next_hint = demand.sla_resolution.get("hint")
+        _portal_apply_sla_heat(demand)
         demand.opened_since_display = _portal_relative_time_display(demand.created_at)
         demand.updated_since_display = _portal_relative_time_display(demand.updated_at)
         if demand.completed_at:
@@ -4532,6 +4556,10 @@ def portalLoginPage(request):
             "error_message": error_message,
             "next_url": redirect_to,
             "session_expired": request.GET.get("expired") == "1",
+            "google_enabled": google_login_enabled(),
+            "google_error": google_error_message(request.GET.get("google_error")),
+            # Com Google ligado, o formulário de senha só abre a pedido (ou após erro nele).
+            "show_password_form": (not google_login_enabled()) or bool(error_message),
         },
     )
 
@@ -5953,10 +5981,29 @@ def _portal_admin_base_context(request, active_key, page_title, requires="config
             "sla_policies": PortalDemandSlaPolicy.objects.filter(is_active=True).count() if can_manage else 0,
             "canned_responses": PortalCannedResponse.objects.filter(is_active=True).count() if can_manage else 0,
         },
-        "portal_admin_overview": _portal_admin_operational_overview() if can_manage else {},
-        "portal_admin_nav_active": active_key,
-        "portal_admin_page_title": page_title,
     }
+
+
+def _params_redirect(url_name, flag, foco=None, **params):
+    """Volta à tela de parâmetros com o aviso de sucesso e o registro salvo em destaque.
+
+    `foco` é o data-id da linha na tabela: a tela rola até ela e a faz piscar.
+    """
+    query = {flag: "1", **params}
+    if foco is not None:
+        query["foco"] = foco
+    return redirect(f"{reverse(url_name)}?{urllib_parse.urlencode(query)}")
+
+
+def _minutes_label(minutes):
+    """Prazo em minutos do jeito que se lê: "45 min", "4 h", "1 d 2 h"."""
+    minutes = int(minutes or 0)
+    if minutes <= 0:
+        return "-"
+    days, rest = divmod(minutes, 1440)
+    hours, mins = divmod(rest, 60)
+    parts = [f"{days} d" if days else "", f"{hours} h" if hours else "", f"{mins} min" if mins else ""]
+    return " ".join(part for part in parts if part)
 
 
 def _portal_company_admin_summary():
@@ -5975,7 +6022,7 @@ def portalCompanyConfigPage(request):
     coisa, que muda pouco, e que todo o resto (fila, BI, roteamento) vai
     passar a enxergar.
     """
-    context = _portal_admin_base_context(request, "companies", "Empresas do ConnectMX Helpdesk")
+    context = _portal_admin_base_context(request, "companies", "Empresas")
     summary = _portal_company_admin_summary() if context["can_manage"] else {"companies": 0, "active_companies": 0}
 
     editing_company = None
@@ -5991,16 +6038,16 @@ def portalCompanyConfigPage(request):
         if form_type == "create_company":
             company_form = PortalCompanyForm(request.POST, prefix="portal_company")
             if company_form.is_valid():
-                company_form.save()
-                return redirect(f"{reverse('portalCompanyConfigPage')}?company_created=1")
+                company = company_form.save()
+                return _params_redirect("portalCompanyConfigPage", "company_created", foco=company.pk)
 
         elif form_type == "update_company":
             company_id = (request.POST.get("company_id") or "").strip()
             editing_company = PortalCompany.objects.filter(pk=company_id).first() if company_id.isdigit() else None
             company_form = PortalCompanyForm(request.POST, instance=editing_company, prefix="portal_company")
             if editing_company and company_form.is_valid():
-                company_form.save()
-                return redirect(f"{reverse('portalCompanyConfigPage')}?company_updated=1")
+                company = company_form.save()
+                return _params_redirect("portalCompanyConfigPage", "company_updated", foco=company.pk)
 
         elif form_type == "toggle_company":
             company_id = (request.POST.get("company_id") or "").strip()
@@ -6008,9 +6055,13 @@ def portalCompanyConfigPage(request):
             if company:
                 company.is_active = not company.is_active
                 company.save(update_fields=["is_active", "updated_at"])
-                return redirect(f"{reverse('portalCompanyConfigPage')}?company_toggled=1")
+                return _params_redirect("portalCompanyConfigPage", "company_toggled", foco=company.pk)
 
-    companies = PortalCompany.objects.all() if context["can_manage"] else PortalCompany.objects.none()
+    companies = (
+        PortalCompany.objects.annotate(collaborator_total=Count("collaborators", distinct=True)).order_by("name", "id")
+        if context["can_manage"]
+        else PortalCompany.objects.none()
+    )
 
     context.update(
         {
@@ -6021,9 +6072,22 @@ def portalCompanyConfigPage(request):
             "company_created_flag": request.GET.get("company_created") == "1",
             "company_updated_flag": request.GET.get("company_updated") == "1",
             "company_toggled_flag": request.GET.get("company_toggled") == "1",
+            "start_new": request.GET.get("novo") == "1",
         }
     )
     return render(request, "tiqueue/portal_companies.html", context)
+
+
+def _suggest_requester_username(collaborator):
+    """Login sugerido ao liberar o acesso: o e-mail antes do @, senão a matrícula."""
+    candidates = [
+        (collaborator.email or "").split("@")[0].strip().lower(),
+        (collaborator.registration_code or "").strip(),
+    ]
+    for candidate in candidates:
+        if candidate and not User.objects.filter(username=candidate).exists():
+            return candidate
+    return ""
 
 
 def _portal_requester_admin_summary():
@@ -6043,7 +6107,7 @@ def _portal_requester_admin_summary():
 
 @login_required
 def portalRequesterAdminPage(request):
-    context = _portal_admin_base_context(request, "requesters", "Setores, colaboradores e acessos do portal")
+    context = _portal_admin_base_context(request, "requesters", "Solicitantes")
     summary = _portal_requester_admin_summary() if context["can_manage"] else {
         "sectors": 0,
         "active_sectors": 0,
@@ -6074,14 +6138,34 @@ def portalRequesterAdminPage(request):
     collaborator_form = PortalRequesterCollaboratorForm(instance=editing_collaborator, prefix="portal_collaborator")
     account_form = PortalRequesterAccountForm(account=editing_account, prefix="portal_account")
 
+    # "Criar acesso" a partir da linha do colaborador (ou logo depois de cadastrá-lo):
+    # a gaveta de acesso já abre com o colaborador escolhido e um login sugerido.
+    new_access_for = None
+    new_access_id = (request.GET.get("novo_acesso") or "").strip()
+    if context["can_manage"] and not editing_account and new_access_id.isdigit():
+        new_access_for = (
+            PortalRequesterCollaborator.objects.select_related("sector")
+            .filter(pk=int(new_access_id), portal_account__isnull=True)
+            .first()
+        )
+        if new_access_for:
+            account_form = PortalRequesterAccountForm(
+                prefix="portal_account",
+                initial={
+                    "collaborator": new_access_for.pk,
+                    "username": _suggest_requester_username(new_access_for),
+                    "is_active": True,
+                },
+            )
+
     if request.method == "POST" and context["can_manage"]:
         form_type = (request.POST.get("form_type") or "").strip().lower()
 
         if form_type == "create_sector":
             sector_form = PortalRequesterSectorForm(request.POST, prefix="portal_sector")
             if sector_form.is_valid():
-                sector_form.save()
-                return redirect(f"{reverse('portalRequesterAdminPage')}?sector_created=1")
+                sector = sector_form.save()
+                return _params_redirect("portalRequesterAdminPage", "sector_created", foco=f"s{sector.pk}", aba="setores")
 
         elif form_type == "update_sector":
             sector_id = (request.POST.get("sector_id") or "").strip()
@@ -6090,7 +6174,7 @@ def portalRequesterAdminPage(request):
             if editing_sector and sector_form.is_valid():
                 sector = sector_form.save()
                 _sync_portal_requester_collaborator_accounts(list(sector.collaborators.select_related("sector")))
-                return redirect(f"{reverse('portalRequesterAdminPage')}?sector_updated=1")
+                return _params_redirect("portalRequesterAdminPage", "sector_updated", foco=f"s{sector.pk}", aba="setores")
 
         elif form_type == "toggle_sector":
             sector_id = (request.POST.get("sector_id") or "").strip()
@@ -6099,13 +6183,16 @@ def portalRequesterAdminPage(request):
                 sector.is_active = not sector.is_active
                 sector.save(update_fields=["is_active", "updated_at"])
                 _sync_portal_requester_collaborator_accounts(list(sector.collaborators.select_related("sector")))
-                return redirect(f"{reverse('portalRequesterAdminPage')}?sector_toggled=1")
+                return _params_redirect("portalRequesterAdminPage", "sector_toggled", foco=f"s{sector.pk}", aba="setores")
 
         elif form_type == "create_collaborator":
             collaborator_form = PortalRequesterCollaboratorForm(request.POST, prefix="portal_collaborator")
             if collaborator_form.is_valid():
-                collaborator_form.save()
-                return redirect(f"{reverse('portalRequesterAdminPage')}?collaborator_created=1")
+                collaborator = collaborator_form.save()
+                # Próximo passo natural: liberar o acesso dele ao portal.
+                return _params_redirect(
+                    "portalRequesterAdminPage", "collaborator_created", foco=f"c{collaborator.pk}", novo_acesso=collaborator.pk
+                )
 
         elif form_type == "update_collaborator":
             collaborator_id = (request.POST.get("collaborator_id") or "").strip()
@@ -6133,7 +6220,7 @@ def portalRequesterAdminPage(request):
                     if linked_account:
                         linked_account.refresh_from_db()
                         _sync_portal_requester_account_user(linked_account)
-                    return redirect(f"{reverse('portalRequesterAdminPage')}?collaborator_updated=1")
+                    return _params_redirect("portalRequesterAdminPage", "collaborator_updated", foco=f"c{collaborator.pk}")
 
         elif form_type == "toggle_collaborator":
             collaborator_id = (request.POST.get("collaborator_id") or "").strip()
@@ -6146,7 +6233,7 @@ def portalRequesterAdminPage(request):
                 collaborator.is_active = not collaborator.is_active
                 collaborator.save(update_fields=["is_active", "updated_at"])
                 _sync_portal_requester_collaborator_accounts([collaborator])
-                return redirect(f"{reverse('portalRequesterAdminPage')}?collaborator_toggled=1")
+                return _params_redirect("portalRequesterAdminPage", "collaborator_toggled", foco=f"c{collaborator.pk}")
 
         elif form_type == "create_account":
             account_form = PortalRequesterAccountForm(request.POST, prefix="portal_account")
@@ -6176,7 +6263,7 @@ def portalRequesterAdminPage(request):
                         created_by=request.user,
                     )
                     _sync_portal_requester_account_user(account, username=username)
-                    return redirect(f"{reverse('portalRequesterAdminPage')}?account_created=1")
+                    return _params_redirect("portalRequesterAdminPage", "account_created", foco=f"c{collaborator.pk}")
 
         elif form_type == "update_account":
             account_id = (request.POST.get("account_id") or "").strip()
@@ -6201,7 +6288,7 @@ def portalRequesterAdminPage(request):
                     editing_account.is_active = is_active
                     editing_account.save(update_fields=["collaborator", "is_active", "updated_at"])
                     _sync_portal_requester_account_user(editing_account, password=password, username=username)
-                    return redirect(f"{reverse('portalRequesterAdminPage')}?account_updated=1")
+                    return _params_redirect("portalRequesterAdminPage", "account_updated", foco=f"c{collaborator.pk}")
 
         elif form_type == "toggle_account":
             account_id = (request.POST.get("account_id") or "").strip()
@@ -6214,7 +6301,7 @@ def portalRequesterAdminPage(request):
                 account.is_active = not account.is_active
                 account.save(update_fields=["is_active", "updated_at"])
                 _sync_portal_requester_account_user(account)
-                return redirect(f"{reverse('portalRequesterAdminPage')}?account_toggled=1")
+                return _params_redirect("portalRequesterAdminPage", "account_toggled", foco=f"c{account.collaborator_id}")
 
     sectors = list(
         PortalRequesterSector.objects.annotate(
@@ -6242,11 +6329,30 @@ def portalRequesterAdminPage(request):
             and collaborator.sector.is_active
         )
 
+    start_new = (request.GET.get("novo") or "").strip()
+    if editing_sector or sector_form.errors or start_new == "setor" or request.GET.get("aba") == "setores":
+        active_view = "setores"
+    elif (
+        editing_collaborator
+        or editing_account
+        or new_access_for
+        or collaborator_form.errors
+        or account_form.errors
+        or start_new in {"colaborador", "acesso"}
+    ):
+        active_view = "solicitantes"
+    else:
+        active_view = ""
+
     return render(
         request,
         "tiqueue/portal_requesters.html",
         {
             **context,
+            "active_view": active_view,
+            "start_new": start_new,
+            "new_access_for": new_access_for,
+            "company_options": PortalCompany.objects.order_by("name") if context["can_manage"] else [],
             "summary": summary,
             "sector_form": sector_form,
             "collaborator_form": collaborator_form,
@@ -6287,8 +6393,14 @@ def _portal_ticket_list_context(request):
         "sla_policy__default_attendant",
     )
 
+    # "Meus chamados" abre só com o que ainda está em andamento: concluídos e
+    # cancelados ficam ocultos e só entram quando o atendente pede (encerrados=1).
+    my_qs = base_qs.filter(assigned_to=request.user)
+    my_open_qs = my_qs.exclude(status__in=PortalDemand.CLOSED_STATUSES)
+    include_closed = view == "meus" and request.GET.get("encerrados") == "1"
+
     if view == "meus":
-        qs = base_qs.filter(assigned_to=request.user)
+        qs = my_qs if include_closed else my_open_qs
     elif view == "nao_atribuidos":
         qs = base_qs.filter(status=PortalDemand.STATUS_PENDING)
     elif view == "aguardando":
@@ -6345,7 +6457,7 @@ def _portal_ticket_list_context(request):
 
     view_counts = {
         "abertos": base_qs.filter(status__in=PortalDemand.OPEN_STATUSES).count(),
-        "meus": base_qs.filter(assigned_to=request.user).count(),
+        "meus": my_open_qs.count(),
         "nao_atribuidos": base_qs.filter(status=PortalDemand.STATUS_PENDING).count(),
         "aguardando": base_qs.filter(status=PortalDemand.STATUS_WAITING).count(),
         "resolvidos": base_qs.filter(status__in=PortalDemand.CLOSED_STATUSES).count(),
@@ -6358,7 +6470,11 @@ def _portal_ticket_list_context(request):
 
     view_labels = {
         "abertos": "abertos",
-        "meus": "atribuídos a você",
+        "meus": (
+            "atribuídos a você, incluindo concluídos e cancelados"
+            if include_closed
+            else "atribuídos a você em aberto"
+        ),
         "nao_atribuidos": "não atribuídos",
         "aguardando": "aguardando o solicitante",
         "resolvidos": "resolvidos",
@@ -6371,6 +6487,8 @@ def _portal_ticket_list_context(request):
         "current_view": view,
         "current_view_label": view_labels.get(view, ""),
         "view_counts": view_counts,
+        "include_closed": include_closed,
+        "my_closed_count": my_qs.filter(status__in=PortalDemand.CLOSED_STATUSES).count() if view == "meus" else 0,
         "priority_filter": priority,
         "group_filter": group_id,
         "sector_filter": sector_id,
@@ -6445,22 +6563,6 @@ def _portal_ticket_header_stats():
     }
 
 
-def _portal_custom_field_rows(custom_option_forms=None):
-    custom_option_forms = custom_option_forms or {}
-    portal_custom_fields = _portal_custom_fields()
-    portal_custom_field_rows = []
-    for definition in portal_custom_fields:
-        if definition.id not in custom_option_forms:
-            custom_option_forms[definition.id] = PortalDemandCustomFieldOptionForm(prefix=f"portal_option_{definition.id}")
-        portal_custom_field_rows.append(
-            {
-                "field": definition,
-                "option_form": custom_option_forms[definition.id],
-            }
-        )
-    return portal_custom_fields, portal_custom_field_rows, custom_option_forms
-
-
 def _portal_sla_policies():
     sla_policies = list(
         PortalDemandSlaPolicy.objects.select_related("task_group", "task_type", "default_attendant").order_by("sort_order", "id")
@@ -6469,6 +6571,8 @@ def _portal_sla_policies():
     for policy in sla_policies:
         policy.priority_display = priority_map.get(policy.priority_level or "", {}).get("label") if policy.priority_level else "Todas as prioridades"
         policy.default_attendant_display = _queue_collaborator_display_name(policy.default_attendant) if policy.default_attendant_id else "-"
+        policy.first_response_label = _minutes_label(policy.first_response_minutes)
+        policy.resolution_label = _minutes_label(policy.resolution_minutes)
     return sla_policies
 
 
@@ -6693,12 +6797,27 @@ def portalDemandsExport(request):
 
 @login_required
 def portalDemandFieldsConfigPage(request):
-    context = _portal_admin_base_context(request, "fields", "Campos de Abertura do Portal")
+    """Campos extras da abertura de chamado: cadastro, edição e opções das listas.
+
+    A tabela mostra também os campos desativados (a abertura só usa os ativos),
+    para poder reativá-los. O tipo do campo não muda depois de criado.
+    """
+    page = "portalDemandFieldsConfigPage"
+    context = _portal_admin_base_context(request, "fields", "Campos de abertura")
     custom_field_form = PortalDemandCustomFieldCreateForm(prefix="portal_field")
-    custom_option_forms = {}
+    option_form = None
+    editing_field = None
+
+    edit_field_id = (request.GET.get("edit") or "").strip()
+    if context["can_manage"] and edit_field_id.isdigit():
+        editing_field = PortalDemandCustomField.objects.filter(pk=int(edit_field_id)).first()
+    field_edit_form = (
+        PortalDemandCustomFieldUpdateForm(prefix="portal_field_edit", instance=editing_field) if editing_field else None
+    )
 
     if request.method == "POST" and context["can_manage"]:
         form_type = (request.POST.get("form_type") or "").strip()
+        field_id = (request.POST.get("field_id") or "").strip()
         if form_type == "create_custom_field":
             custom_field_form = PortalDemandCustomFieldCreateForm(request.POST, prefix="portal_field")
             if custom_field_form.is_valid():
@@ -6722,16 +6841,30 @@ def portalDemandFieldsConfigPage(request):
                         label=option_label,
                         sort_order=1,
                     )
-                return redirect(f"{reverse('portalDemandFieldsConfigPage')}?field_created=1")
-        elif form_type == "create_custom_option":
-            field_id = (request.POST.get("field_id") or "").strip()
+                return _params_redirect(page, "field_created", foco=definition.pk)
+        elif form_type == "update_custom_field" and field_id.isdigit():
+            editing_field = get_object_or_404(PortalDemandCustomField, pk=int(field_id))
+            field_edit_form = PortalDemandCustomFieldUpdateForm(request.POST, prefix="portal_field_edit", instance=editing_field)
+            if field_edit_form.is_valid():
+                data = field_edit_form.cleaned_data
+                editing_field.label = data["label"]
+                editing_field.placeholder = data["placeholder"] or None
+                editing_field.help_text = data["help_text"] or None
+                editing_field.is_required = data["is_required"]
+                editing_field.save()
+                editing_field.task_groups.set(data["task_groups"])
+                editing_field.task_types.set(data["task_types"])
+                return _params_redirect(page, "field_updated", foco=editing_field.pk)
+        elif form_type == "toggle_custom_field" and field_id.isdigit():
+            target_field = get_object_or_404(PortalDemandCustomField, pk=int(field_id))
+            target_field.is_active = not target_field.is_active
+            target_field.save(update_fields=["is_active", "updated_at"])
+            return _params_redirect(page, "field_toggled", foco=target_field.pk)
+        elif form_type == "create_custom_option" and field_id.isdigit():
             target_field = get_object_or_404(
-                PortalDemandCustomField.objects.filter(is_active=True),
-                pk=field_id,
-                field_type=PortalDemandCustomField.FIELD_SELECT,
+                PortalDemandCustomField, pk=int(field_id), field_type=PortalDemandCustomField.FIELD_SELECT
             )
             option_form = PortalDemandCustomFieldOptionForm(request.POST, prefix=f"portal_option_{target_field.id}")
-            custom_option_forms[target_field.id] = option_form
             if option_form.is_valid():
                 next_sort = (
                     PortalDemandCustomFieldOption.objects.filter(field=target_field).aggregate(max_sort=models.Max("sort_order")).get("max_sort")
@@ -6744,20 +6877,53 @@ def portalDemandFieldsConfigPage(request):
                     label=option_label,
                     sort_order=next_sort,
                 )
-                return redirect(f"{reverse('portalDemandFieldsConfigPage')}?option_created=1")
+                # Continua na gaveta do campo, para cadastrar a próxima opção.
+                return _params_redirect(page, "option_created", foco=target_field.pk, edit=target_field.pk)
+            editing_field = target_field
+            field_edit_form = PortalDemandCustomFieldUpdateForm(prefix="portal_field_edit", instance=target_field)
+        elif form_type == "toggle_custom_option":
+            option_id = (request.POST.get("option_id") or "").strip()
+            option = get_object_or_404(PortalDemandCustomFieldOption, pk=int(option_id)) if option_id.isdigit() else None
+            if option:
+                option.is_active = not option.is_active
+                option.save(update_fields=["is_active"])
+                return _params_redirect(page, "option_toggled", foco=option.field_id, edit=option.field_id)
 
+    fields = []
     if context["can_manage"]:
-        portal_custom_fields, portal_custom_field_rows, custom_option_forms = _portal_custom_field_rows(custom_option_forms)
-    else:
-        portal_custom_fields, portal_custom_field_rows, custom_option_forms = [], [], {}
+        fields = list(
+            PortalDemandCustomField.objects.prefetch_related(
+                Prefetch("options", queryset=PortalDemandCustomFieldOption.objects.order_by("sort_order", "id")),
+                Prefetch("task_groups", queryset=TaskGroup.objects.order_by("name")),
+                Prefetch("task_types", queryset=TaskType.objects.order_by("name")),
+            ).order_by("-is_active", "sort_order", "id")
+        )
+        for definition in fields:
+            scope = [group.name for group in definition.task_groups.all()] + [kind.name for kind in definition.task_types.all()]
+            definition.scope_label = ", ".join(scope) if scope else "Todos os chamados"
+            definition.scope_group_ids = "|".join(str(group.pk) for group in definition.task_groups.all())
+            definition.active_option_total = sum(1 for option in definition.options.all() if option.is_active)
+    if editing_field is not None and option_form is None:
+        option_form = PortalDemandCustomFieldOptionForm(prefix=f"portal_option_{editing_field.id}")
+    editing_options = (
+        list(editing_field.options.order_by("sort_order", "id")) if editing_field is not None else []
+    )
+
     context.update(
         {
             "custom_field_form": custom_field_form,
-            "custom_option_forms": custom_option_forms,
-            "portal_custom_fields": portal_custom_fields,
-            "portal_custom_field_rows": portal_custom_field_rows,
+            "field_edit_form": field_edit_form,
+            "option_form": option_form,
+            "editing_field": editing_field,
+            "editing_options": editing_options,
+            "custom_fields": fields,
+            "field_type_choices": PortalDemandCustomField.FIELD_TYPE_CHOICES,
+            "start_new": request.GET.get("novo") == "1",
             "field_created_flag": request.GET.get("field_created") == "1",
+            "field_updated_flag": request.GET.get("field_updated") == "1",
+            "field_toggled_flag": request.GET.get("field_toggled") == "1",
             "option_created_flag": request.GET.get("option_created") == "1",
+            "option_toggled_flag": request.GET.get("option_toggled") == "1",
         }
     )
     return render(request, "tiqueue/portal_pending_fields.html", context)
@@ -6765,7 +6931,7 @@ def portalDemandFieldsConfigPage(request):
 
 @login_required
 def portalDemandSlaConfigPage(request):
-    context = _portal_admin_base_context(request, "sla", "Politicas de SLA do Portal")
+    context = _portal_admin_base_context(request, "sla", "SLA e metas")
     editing_sla_policy = None
     edit_policy_id = (request.GET.get("edit") or "").strip()
     if context["can_manage"] and edit_policy_id.isdigit():
@@ -6782,7 +6948,7 @@ def portalDemandSlaConfigPage(request):
                 policy.save(update_fields=["is_active", "updated_at"])
                 _portal_refresh_open_demands_sla()
                 _sync_portal_critical_notifications()
-                return redirect(f"{reverse('portalDemandSlaConfigPage')}?sla_toggled=1")
+                return _params_redirect("portalDemandSlaConfigPage", "sla_toggled", foco=policy.pk)
         else:
             policy_id = (request.POST.get("policy_id") or "").strip()
             editing_sla_policy = (
@@ -6801,7 +6967,7 @@ def portalDemandSlaConfigPage(request):
                 _portal_refresh_open_demands_sla()
                 _sync_portal_critical_notifications()
                 flag = "sla_updated" if is_update else "sla_created"
-                return redirect(f"{reverse('portalDemandSlaConfigPage')}?{flag}=1")
+                return _params_redirect("portalDemandSlaConfigPage", flag, foco=policy.pk)
 
     context.update(
         {
@@ -6811,6 +6977,7 @@ def portalDemandSlaConfigPage(request):
             "sla_updated_flag": request.GET.get("sla_updated") == "1",
             "sla_toggled_flag": request.GET.get("sla_toggled") == "1",
             "editing_sla_policy": editing_sla_policy,
+            "start_new": request.GET.get("novo") == "1",
         }
     )
     return render(request, "tiqueue/portal_pending_sla.html", context)
@@ -6818,7 +6985,7 @@ def portalDemandSlaConfigPage(request):
 
 @login_required
 def portalDemandResponsesConfigPage(request):
-    context = _portal_admin_base_context(request, "responses", "Respostas Prontas do Portal")
+    context = _portal_admin_base_context(request, "responses", "Respostas prontas")
     editing_canned_response = None
     edit_canned_id = (request.GET.get("edit") or "").strip()
     if context["can_manage"] and edit_canned_id.isdigit():
@@ -6833,7 +7000,7 @@ def portalDemandResponsesConfigPage(request):
                 canned = get_object_or_404(PortalCannedResponse, pk=int(canned_id))
                 canned.is_active = not canned.is_active
                 canned.save(update_fields=["is_active", "updated_at"])
-                return redirect(f"{reverse('portalDemandResponsesConfigPage')}?canned_toggled=1")
+                return _params_redirect("portalDemandResponsesConfigPage", "canned_toggled", foco=canned.pk)
         else:
             canned_id = (request.POST.get("canned_id") or "").strip()
             editing_canned_response = (
@@ -6851,7 +7018,7 @@ def portalDemandResponsesConfigPage(request):
                     canned.created_by = request.user
                 canned.save()
                 flag = "canned_updated" if is_update else "canned_created"
-                return redirect(f"{reverse('portalDemandResponsesConfigPage')}?{flag}=1")
+                return _params_redirect("portalDemandResponsesConfigPage", flag, foco=canned.pk)
 
     context.update(
         {
@@ -6861,6 +7028,7 @@ def portalDemandResponsesConfigPage(request):
             "canned_updated_flag": request.GET.get("canned_updated") == "1",
             "canned_toggled_flag": request.GET.get("canned_toggled") == "1",
             "editing_canned_response": editing_canned_response,
+            "start_new": request.GET.get("novo") == "1",
         }
     )
     return render(request, "tiqueue/portal_pending_responses.html", context)
@@ -13263,6 +13431,7 @@ def _maxisys_shell(request, active, title):
         "shell_can_quality_panel": "quality-panel" in slugs,
         "shell_can_sales_goals": "sales-goals" in slugs,
         "shell_can_budget_panel": "budget-panel" in slugs,
+        "shell_can_committee": "commercial-committee" in slugs,
         "shell_can_helpdesk": "helpdesk" in slugs,
         "shell_helpdesk_url": reverse("dashesHelpdeskPage"),
         "shell_customer_dna_url": reverse("dashesCustomerDnaV2Page"),

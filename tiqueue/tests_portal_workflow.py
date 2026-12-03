@@ -319,6 +319,113 @@ class WaitingRequesterTests(PortalWorkflowTestCase):
         self.assertEqual(response.context["view_counts"]["aguardando"], 1)
 
 
+class SlaHeatTests(PortalWorkflowTestCase):
+    """A linha da Entrada de Chamados esquenta conforme o SLA é consumido."""
+
+    def _pending_with_due(self, minutes_from_now, window=60):
+        policy, _ = PortalDemandSlaPolicy.objects.get_or_create(
+            name=f"Janela {window}",
+            defaults={"first_response_minutes": window, "resolution_minutes": window * 4},
+        )
+        demand = self._open_demand(sla_policy=policy)
+        PortalDemand.objects.filter(pk=demand.pk).update(
+            sla_policy=policy,
+            first_response_due_at=timezone.now() + timedelta(minutes=minutes_from_now),
+        )
+        return demand
+
+    def _row(self, demand):
+        self.client.force_login(self.attendant)
+        response = self.client.get(reverse("portalPendingDemandsPage"), {"view": "todos"})
+        return next(row for row in response.context["tickets"] if row.id == demand.id)
+
+    def test_heat_tiers_follow_consumed_percent(self):
+        cases = [
+            (50, "", 17),             # 1/6 consumido: sem destaque
+            (20, "is-sla-watch", 67),
+            (3, "is-sla-warn-2", 95),
+            (-10, "is-sla-late-1", 117),
+            (-60, "is-sla-late-3", 200),
+            (-200, "is-sla-late-4", 433),
+        ]
+        for minutes, css, percent in cases:
+            with self.subTest(minutes=minutes):
+                demand = self._pending_with_due(minutes)
+                row = self._row(demand)
+                self.assertEqual(row.sla_heat_css, css)
+                self.assertAlmostEqual(row.sla_consumed_percent, percent, delta=1)
+                PortalDemand.objects.filter(pk=demand.pk).delete()
+
+    def test_paused_demand_has_no_heat(self):
+        demand = self._pending_with_due(-120)
+        PortalDemand.objects.filter(pk=demand.pk).update(status=PortalDemand.STATUS_WAITING)
+        row = self._row(demand)
+        self.assertEqual(row.sla_heat_css, "")
+        self.assertIsNone(row.sla_consumed_percent)
+
+    def test_row_renders_heat_class(self):
+        demand = self._pending_with_due(-60)
+        self.client.force_login(self.attendant)
+        html = self.client.get(reverse("portalPendingDemandsPage"), {"view": "todos"}).content.decode()
+        self.assertIn('class="ticket-row is-sla-late-3"', html)
+        self.assertIn("SLA estourado (200% do prazo)", html)
+
+
+class MyTicketsViewTests(PortalWorkflowTestCase):
+    """A aba "Meus chamados" abre sem concluídos nem cancelados."""
+
+    def setUp(self):
+        super().setUp()
+        self.mine = {
+            status: self._open_demand(title=f"Meu {status}", assigned_to=self.attendant, status=status)
+            for status in (
+                PortalDemand.STATUS_PENDING,
+                PortalDemand.STATUS_ASSUMED,
+                PortalDemand.STATUS_WAITING,
+                PortalDemand.STATUS_COMPLETED,
+                PortalDemand.STATUS_CANCELLED,
+            )
+        }
+        # De outro atendente: nunca aparece em "Meus chamados".
+        self._open_demand(title="De outro", assigned_to=self.admin, status=PortalDemand.STATUS_ASSUMED)
+        self.client.force_login(self.attendant)
+
+    def _ids(self, response):
+        return {row.id for row in response.context["tickets"]}
+
+    def test_default_hides_completed_and_cancelled(self):
+        response = self.client.get(reverse("portalPendingDemandsPage"), {"view": "meus"})
+        expected = {
+            self.mine[PortalDemand.STATUS_PENDING].id,
+            self.mine[PortalDemand.STATUS_ASSUMED].id,
+            self.mine[PortalDemand.STATUS_WAITING].id,
+        }
+        self.assertEqual(self._ids(response), expected)
+        self.assertEqual(response.context["view_counts"]["meus"], 3)
+        self.assertFalse(response.context["include_closed"])
+        self.assertEqual(response.context["my_closed_count"], 2)
+        self.assertContains(response, "Mostrar conclu&iacute;dos e cancelados")
+
+    def test_toggle_brings_closed_back(self):
+        response = self.client.get(reverse("portalPendingDemandsPage"), {"view": "meus", "encerrados": "1"})
+        self.assertEqual(self._ids(response), {demand.id for demand in self.mine.values()})
+        self.assertTrue(response.context["include_closed"])
+        # O número da aba continua sendo o dos chamados em aberto.
+        self.assertEqual(response.context["view_counts"]["meus"], 3)
+
+    def test_toggle_only_shows_on_my_tickets_tab(self):
+        response = self.client.get(reverse("portalPendingDemandsPage"), {"view": "todos", "encerrados": "1"})
+        self.assertNotContains(response, "ticket-closed-toggle")
+        self.assertFalse(response.context["include_closed"])
+        self.assertIn(self.mine[PortalDemand.STATUS_COMPLETED].id, self._ids(response))
+
+    def test_empty_state_explains_hidden_closed(self):
+        PortalDemand.objects.filter(status__in=PortalDemand.OPEN_STATUSES).delete()
+        response = self.client.get(reverse("portalPendingDemandsPage"), {"view": "meus"})
+        self.assertEqual(self._ids(response), set())
+        self.assertContains(response, "Nenhum chamado em aberto atribu&iacute;do a voc&ecirc;")
+
+
 class ReopenTests(PortalWorkflowTestCase):
     def _completed_demand(self):
         demand = self._open_demand(

@@ -2752,3 +2752,105 @@ class SalesBreakEven(models.Model):
 
     def __str__(self):
         return f"{self.month:02d}/{self.year} {self.company}/{self.branch}: R$ {self.value}"
+
+
+class CommitteeNote(models.Model):
+    """Justificativa do mês de um indicador do Comitê Comercial (escrita pelo supervisor no pré-comitê)."""
+
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    indicator = models.CharField(max_length=30)
+    text = models.TextField(blank=True)
+    action_number = models.PositiveIntegerField(blank=True, null=True)
+    updated_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, blank=True, null=True, related_name="committee_notes",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-year", "-month", "indicator"]
+        constraints = [
+            models.UniqueConstraint(fields=["year", "month", "indicator"], name="uniq_committee_note"),
+        ]
+
+    def __str__(self):
+        return f"{self.month:02d}/{self.year} {self.indicator}"
+
+
+class CommitteeAction(models.Model):
+    """Ação ou decisão do Comitê Comercial (aba "Ações e Decisões" da planilha): nada sai sem dono e prazo."""
+
+    KIND_PLAN = "plano"
+    KIND_DECISION = "decisao"
+    KIND_CHOICES = [(KIND_PLAN, "Plano de ação"), (KIND_DECISION, "Decisão da Diretoria")]
+    ORIGIN_CHOICES = [("indicador", "Indicador do mês"), ("semanal", "Revisão semanal"), ("comite", "Comitê anterior")]
+    BOARD_CHOICES = [
+        ("comercial", "Comercial"), ("operacoes", "Operações"), ("industrial", "Industrial"),
+        ("financeira", "Financeira"), ("administrativa", "Administrativa"), ("juridica", "Jurídica"),
+    ]
+    STATUS_OPEN = "aberto"
+    STATUS_DOING = "andamento"
+    STATUS_DONE = "concluido"
+    STATUS_CANCELED = "cancelado"
+    STATUS_CHOICES = [
+        (STATUS_OPEN, "Aberto"), (STATUS_DOING, "Em andamento"), (STATUS_DONE, "Concluído"), (STATUS_CANCELED, "Cancelado"),
+    ]
+    CLOSED = (STATUS_DONE, STATUS_CANCELED)
+
+    number = models.PositiveIntegerField(unique=True)
+    committee_date = models.DateField()
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_PLAN)
+    origin = models.CharField(max_length=10, choices=ORIGIN_CHOICES, default="indicador")
+    subject = models.CharField(max_length=160)
+    indicator = models.CharField(max_length=30, blank=True)
+    description = models.TextField()
+    responsible = models.CharField(max_length=120)
+    board = models.CharField(max_length=15, choices=BOARD_CHOICES, default="comercial")
+    deadline = models.DateField()
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_OPEN)
+    result = models.TextField(blank=True)
+    created_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, blank=True, null=True, related_name="committee_actions_created",
+    )
+    updated_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, blank=True, null=True, related_name="committee_actions_updated",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    completed_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        ordering = ["-number"]
+
+    def __str__(self):
+        return f"{self.number} - {self.subject}"
+
+    @property
+    def is_overdue(self):
+        from datetime import date
+
+        return self.status not in self.CLOSED and self.deadline < date.today()
+
+
+class CommitteeValue(models.Model):
+    """Número digitado no Comitê Comercial: meta mensal dos indicadores sem meta no ERP ("meta.<indicador>"),
+    valores da Revisão Semanal ("semanal.<item>") e a tolerância de "Atenção" (ano e mês 0, "config.tolerancia")."""
+
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    key = models.CharField(max_length=40)
+    value = models.DecimalField(max_digits=16, decimal_places=4)
+    note = models.CharField(max_length=200, blank=True)
+    updated_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, blank=True, null=True, related_name="committee_values",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["year", "month", "key"]
+        constraints = [
+            models.UniqueConstraint(fields=["year", "month", "key"], name="uniq_committee_value"),
+        ]
+
+    def __str__(self):
+        return f"{self.month:02d}/{self.year} {self.key}: {self.value}"

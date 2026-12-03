@@ -1,0 +1,70 @@
+{% extends "tiqueue/maxisys/base.html" %}
+{% load static %}
+
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+
+{% block content %}
+<div class="mx-page-head">
+    <div>
+        <h2>Comitê Comercial · Ações e decisões</h2>
+        <p>Lista única do comitê: abre a reunião seguinte (o que saiu do papel?) e fecha a atual (o que foi decidido, por quem e até quando). Nada sai sem dono, prazo e status.</p>
+    </div>
+    <div class="mx-toolbar-group"><button type="button" class="mx-btn" id="cmActionNew"><svg class="mx-ico"><use href="#mx-i-target"/></svg>Nova ação ou decisão</button></div>
+</div>
+{% include "tiqueue/maxisys/committee_nav.html" %}
+
+<section class="mx-section">
+    <div class="mx-kpi-hero cm-status-tiles" id="cmActionTiles"></div>
+</section>
+
+<section class="mx-section" id="cmActionFormSection" hidden>
+    <article class="mx-card" id="cmActionCard">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-target"/></svg></span><div><p class="mx-card-title" id="cmActionFormTitle">Nova ação ou decisão</p><p class="mx-card-sub">Comece pelo verbo: o que fazer ou o que precisa ser decidido · o prazo vencido sem conclusão fica vermelho</p></div></div>
+        <form class="cm-form" id="cmActionForm" autocomplete="off" novalidate>
+            {% csrf_token %}
+            <label class="cm-field"><span>Data do comitê <small>(em que o item foi aberto)</small></span><input class="mx-input" type="date" name="data_comite" required></label>
+            <label class="cm-field"><span>Tipo <small>(plano corrige um desvio; decisão só a Diretoria resolve)</small></span><select class="mx-select" name="tipo"></select></label>
+            <label class="cm-field"><span>Origem</span><select class="mx-select" name="origem"></select></label>
+            <label class="cm-field"><span>Indicador (se for do painel)</span><select class="mx-select" name="indicador"><option value="">—</option></select></label>
+            <label class="cm-field cm-wide"><span>Assunto <small>(curto: o indicador, cliente ou item)</small></span><input class="mx-input" name="assunto" maxlength="160" required></label>
+            <label class="cm-field cm-wide"><span>O que fazer / o que decidir <small>(comece com verbo)</small></span><textarea class="mx-input" name="descricao" rows="3" maxlength="4000" required></textarea></label>
+            <label class="cm-field"><span>Responsável <small>(quem executa)</small></span><input class="mx-input" name="responsavel" maxlength="120" required></label>
+            <label class="cm-field"><span>Diretoria</span><select class="mx-select" name="diretoria"></select></label>
+            <label class="cm-field"><span>Prazo <small>(vencido sem conclusão fica vermelho)</small></span><input class="mx-input" type="date" name="prazo" required></label>
+            <label class="cm-field"><span>Status</span><select class="mx-select" name="status"></select></label>
+            <label class="cm-field cm-wide"><span>Resultado / decisão tomada <small>(obrigatório ao concluir: o que foi feito ou decidido)</small></span><textarea class="mx-input" name="resultado" rows="2" maxlength="4000"></textarea></label>
+            <div class="cm-form-tools cm-wide">
+                <button type="submit" class="mx-btn" id="cmActionSave">Salvar</button>
+                <button type="button" class="mx-btn mx-btn-ghost" id="cmActionCancel">Cancelar</button>
+                <span class="cm-status-text" id="cmActionStatus" role="status" aria-live="polite"></span>
+            </div>
+        </form>
+    </article>
+</section>
+
+<section class="mx-section">
+    <article class="mx-card mx-reveal" id="cmActionsCard" style="--i: 4">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-layers"/></svg></span><div><p class="mx-card-title">Ações e decisões</p><p class="mx-card-sub">Clique na linha para editar · botão direito abre a ficha da ação · CSV pelo ⋯</p></div></div>
+        <div class="mx-toolbar cm-filters">
+            <div class="mx-toolbar-group" role="group" aria-label="Status">
+                <span class="mx-toolbar-label">Mostrar</span>
+                <button type="button" class="mx-chip" data-cm-filter="open">Em aberto</button>
+                <button type="button" class="mx-chip" data-cm-filter="today" title="Reler as decisões do dia: o que foi aberto no comitê de hoje">Desta reunião (hoje)</button>
+                <button type="button" class="mx-chip" data-cm-filter="overdue">Vencidas</button>
+                <button type="button" class="mx-chip" data-cm-filter="decisions">Decisões da Diretoria</button>
+                <button type="button" class="mx-chip" data-cm-filter="done">Concluídas</button>
+                <button type="button" class="mx-chip" data-cm-filter="all">Todas</button>
+            </div>
+            <input class="mx-input cm-search" type="search" id="cmActionSearch" placeholder="Buscar assunto, responsável ou texto" aria-label="Buscar nas ações">
+        </div>
+        <div class="mx-table-wrap" id="cmActionsTable"></div>
+    </article>
+</section>
+{{ actions_payload|json_script:"cmActions" }}
+{{ page_config|json_script:"cmConfig" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
+<script src="{% static '/js/committee.js' %}?v=4"></script>
+{% endblock %}

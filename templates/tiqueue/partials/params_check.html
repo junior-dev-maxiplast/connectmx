@@ -1,0 +1,6 @@
+{# Caixa de seleção das gavetas de parâmetros: field, help (texto). #}
+<div class="hd-field is-wide is-check">
+    <label class="hd-check" for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+    {% if help %}<small class="hp-help">{{ help }}</small>{% endif %}
+    {% for error in field.errors %}<span class="hd-field-error">{{ error }}</span>{% endfor %}
+</div>

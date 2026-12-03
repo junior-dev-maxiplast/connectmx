@@ -221,3 +221,25 @@ body {
         width: 80%;
     }
 }
+
+/* Entrar com Google */
+.google-login-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 60%;
+    height: 40px;
+    margin-top: 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(28, 34, 66, 0.25);
+    background: var(--surface-1, #fff);
+    color: var(--title-text, #1c2242);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.google-login-btn:hover {
+    border-color: rgba(28, 34, 66, 0.45);
+}

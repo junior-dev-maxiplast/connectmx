@@ -1,0 +1,58 @@
+{% extends "tiqueue/maxisys/base.html" %}
+{% load static %}
+
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+
+{% block content %}
+<div class="mx-page-head">
+    <div>
+        <h2>Comitê Comercial · Top 100 clientes</h2>
+        <p>Grupos de clientes (raiz do CNPJ) por faturamento de {{ period_label }}, contra o mesmo período de {{ year|add:"-1" }} · curva ABC (A até 80% do faturamento, B até 95%){% if basis_label %} · {{ basis_label }}{% endif %}</p>
+    </div>
+    <div class="mx-toolbar-group">
+        <span class="mx-toolbar-label">Ano</span>
+        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}">{{ item }}</a>{% endfor %}
+    </div>
+</div>
+{% include "tiqueue/maxisys/committee_nav.html" %}
+
+<div class="mx-toolbar cm-toolbar">
+    <div class="mx-toolbar-group" role="group" aria-label="Até o mês">
+        <span class="mx-toolbar-label">Janeiro até</span>
+        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}" href="{{ chip.url }}">{{ chip.label }}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
+    </div>
+</div>
+
+{% if data_error %}
+<div class="mx-alert is-bad" role="alert"><svg class="mx-ico"><use href="#mx-i-alert"/></svg><div><strong>Não foi possível montar a lista.</strong><br>{{ data_error }}</div></div>
+{% else %}
+<section class="mx-section">
+    <div class="mx-kpi-hero cm-status-tiles" id="cmTopTiles"></div>
+</section>
+<section class="mx-section">
+    <article class="mx-card mx-reveal" id="cmTopCard" style="--i: 4">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-star"/></svg></span><div><p class="mx-card-title">Top 100 clientes</p><p class="mx-card-sub">Clique no nome para abrir a ficha · botão direito (ou o selo) abre o cliente mês a mês, por família, pedidos e notas</p></div></div>
+        <div class="mx-toolbar cm-filters">
+            <input class="mx-input cm-search" type="search" id="cmTopSearch" placeholder="Buscar cliente ou representante" aria-label="Buscar no top 100">
+            <div class="mx-toolbar-group" role="group" aria-label="Filtro">
+                <button type="button" class="mx-chip is-active" data-cm-top="all">Todos</button>
+                <button type="button" class="mx-chip" data-cm-top="down">Caindo</button>
+                <button type="button" class="mx-chip" data-cm-top="idle">Sem compra nos 2 últimos meses</button>
+                <button type="button" class="mx-chip" data-cm-top="new">Novos no ano</button>
+            </div>
+        </div>
+        <div class="mx-table-wrap" id="cmTopTable"></div>
+    </article>
+</section>
+{{ top_payload|json_script:"cmTop" }}
+{{ top_summary|json_script:"cmTopSummary" }}
+{{ page_config|json_script:"cmConfig" }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if not data_error %}
+<script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
+<script src="{% static '/js/committee.js' %}?v=4"></script>
+{% endif %}
+{% endblock %}

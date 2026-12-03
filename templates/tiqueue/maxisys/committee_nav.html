@@ -1,0 +1,3 @@
+<nav class="cm-nav" aria-label="Telas do Comitê Comercial">
+    {% for item in nav %}<a class="mx-chip{% if item.active %} is-active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}><svg class="mx-ico"><use href="#mx-i-{{ item.icon }}"/></svg>{{ item.label }}</a>{% endfor %}
+</nav>
