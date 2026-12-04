@@ -1114,11 +1114,14 @@ def customer_drill(facts, root, year, month, basis, profile_url=None):
 COMPOSITION_DIMS = {"f": "Por família", "r": "Por representante", "u": "Por unidade", "c": "Por cliente"}
 # Dimensões de cada indicador, na ordem em que aparecem na aba.
 COMPOSITION_PLAN = {
-    "faturamento": ("f", "r", "u", "c"), "peso": ("f", "r", "u", "c"), "positivacao": ("r", "u", "f"),
+    "faturamento": ("f", "r", "u", "c"), "peso": ("f", "r", "u", "c"), "positivacao": ("r", "u", "f", "c"),
     "novos": ("r", "u", "f"), "reativacao": ("r", "u", "f"), "perdidos": ("r", "u", "f"),
     "pedidos": ("r", "u", "f", "c"), "ticket": ("r", "u", "f"), "preco": ("f", "r", "u", "c"),
 }
 COMPOSITION_CLIENTS = 40
+# Positivação por cliente: todos os que compraram num dos dois meses (quem entrou, quem saiu e quem manteve).
+COMPOSITION_BUYERS = 800
+BUYER_ORDER = {"perdido": 0, "ganho": 1, "manteve": 2}
 _EVENTS = {"novos": "new", "reativacao": "react", "perdidos": "lost"}
 _RATIO_VOLUME = {"preco": "kg", "ticket": "orders"}
 _SHARE = ("faturamento", "peso")  # os que se repartem sem sobra (cada linha de nota cai num item só)
@@ -1211,14 +1214,25 @@ def composition(facts, year, month, basis, profile_url=None):
                     row["sub"] = " · ".join(part for part in (f"{len(codes)} códigos" if len(codes) > 1 else "", info.get("place") or "") if part)
                     row["href"] = profile_url(info["main"]) if profile_url and info.get("main") else None
                     row["root"] = item
+                    if key == "positivacao":
+                        # Comprou (1) ou não (0) em cada mês; o faturamento de cada um mostra o peso do ganho ou da perda.
+                        row["situation"] = "manteve" if current and previous else "ganho" if current else "perdido"
+                        row["value_now"] = (entries[now_mk]["c"].get(item) or [0.0])[0]
+                        row["value_before"] = (entries[before_mk]["c"].get(item) or [0.0])[0]
                 rows.append(row)
             count = len(rows)
-            if dim == "c":
+            summary = None
+            if dim == "c" and key == "positivacao":
+                # Perdidos primeiro (pelo que compravam), depois os ganhos e os que mantiveram (pelo que compraram agora).
+                rows.sort(key=lambda row: (BUYER_ORDER[row["situation"]], -(row["value_before"] if row["situation"] == "perdido" else row["value_now"])))
+                summary = {name: sum(1 for row in rows if row["situation"] == name) for name in BUYER_ORDER}
+                rows = rows[:COMPOSITION_BUYERS]
+            elif dim == "c":
                 rows.sort(key=(lambda row: -(row.get("volume") or 0)) if ratio else (lambda row: -abs(row["delta"] or 0)))
                 rows = rows[:COMPOSITION_CLIENTS]
             else:
                 rows.sort(key=lambda row: (row["now"] is None, -(row["now"] or 0)))
-            dims.append({"key": dim, "label": COMPOSITION_DIMS[dim], "rows": rows, "count": count, "limited": count > len(rows)})
+            dims.append({"key": dim, "label": COMPOSITION_DIMS[dim], "rows": rows, "count": count, "limited": count > len(rows), "summary": summary})
         result[key] = {"dims": dims, "total": {"now": total_now, "before": totals[before_mk][key]}, "ratio": ratio, "volume": _RATIO_VOLUME.get(key)}
     return {"year": year, "month": month, "label": month_label(now_mk), "previous_label": month_label(before_mk), "indicators": result}
 

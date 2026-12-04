@@ -123,6 +123,8 @@
 /* O que explica o mês. */
 .cm-composition-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 10px; }
 .cm-composition td:first-child { min-width: 220px; max-width: 380px; }
+.cm-buyer-filter { margin-right: auto; }
+.cm-composition-tools .mx-segment-toggle { flex-wrap: wrap; }
 
 /* Dados: as séries de todos os indicadores, um grupo por indicador (o zebrado é por grupo). */
 .cm-data-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: -2px 0 10px; color: var(--mx-muted); font-size: 11px; }

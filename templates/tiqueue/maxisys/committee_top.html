@@ -1,7 +1,7 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=5">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head">
@@ -53,6 +53,6 @@
 {% block scripts %}
 {% if not data_error %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=4"></script>
+<script src="{% static '/js/committee.js' %}?v=5"></script>
 {% endif %}
 {% endblock %}

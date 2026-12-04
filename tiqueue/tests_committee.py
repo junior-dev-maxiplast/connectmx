@@ -237,6 +237,16 @@ class CommitteeFactsTests(NamesMixin, SimpleTestCase):
         self.assertEqual([(row["label"], row["now"]) for row in lost["dims"][0]["rows"]], [("Representante Um", 1)])
         buyers = {dim["key"]: dim for dim in result["indicators"]["positivacao"]["dims"]}
         self.assertEqual([row["now"] for row in buyers["f"]["rows"]], [2])
+        # Positivação por cliente: perdidos primeiro, depois os ganhos; ganhos − perdidos = a diferença do mês (2 − 1).
+        self.assertEqual(list(buyers), ["r", "u", "f", "c"])
+        clients = buyers["c"]
+        self.assertEqual(clients["summary"], {"perdido": 1, "ganho": 2, "manteve": 0})
+        self.assertEqual([(row["label"], row["situation"]) for row in clients["rows"]],
+                         [("COOP ALFA", "perdido"), ("BETA LTDA", "ganho"), ("JOAO PRODUTOR", "ganho")])
+        self.assertEqual((clients["rows"][0]["value_now"], clients["rows"][0]["value_before"]), (0.0, 1000.0))
+        self.assertEqual((clients["rows"][1]["value_now"], clients["rows"][1]["root"]), (440.0, "J22222222"))
+        self.assertEqual(result["indicators"]["positivacao"]["total"], {"now": 2, "before": 1})
+        self.assertIsNone(revenue["dims"][0]["summary"])
         price = result["indicators"]["preco"]
         self.assertTrue(price["ratio"])
         self.assertEqual(price["volume"], "kg")

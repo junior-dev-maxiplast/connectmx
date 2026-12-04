@@ -933,6 +933,13 @@
             perdidos: 'cada grupo conta onde comprou pela última vez (3 meses antes)',
         };
         const compositionChosen = {};
+        // Positivação por cliente: quem comprou só agora (ganho), só no ano anterior (perdido) ou nos dois (manteve).
+        const BUYER_SITUATION = {
+            perdido: { label: 'Perdido', tone: 'bad', filter: 'Perdidos' },
+            ganho: { label: 'Ganho', tone: 'good', filter: 'Ganhos' },
+            manteve: { label: 'Manteve', tone: 'info', filter: 'Mantiveram' },
+        };
+        let buyerFilter = 'todos';
         let composition = null;
         let compositionLoad = null;
         let compositionView = null;
@@ -970,6 +977,9 @@
                 button.setAttribute('aria-pressed', dim.key === chosen.key ? 'true' : 'false');
                 button.addEventListener('click', () => { compositionChosen[detail.key] = dim.key; renderComposition(); });
             });
+            const filterNode = byId('cmCompositionFilter');
+            if (chosen.summary) { renderBuyers(item, chosen); return; }
+            if (filterNode) filterNode.remove();
             const unit = detail.unit;
             const share = chosen.rows.some((row) => finite(row.share));
             const volume = item.volume;
@@ -1000,11 +1010,75 @@
             });
             setStatus(compositionNote, chosen.limited ? `Os ${chosen.rows.length} clientes que mais mudaram, de ${N0.format(chosen.count)}` : `${N0.format(chosen.count)} ${chosen.count === 1 ? 'item' : 'itens'}`);
         }
+        // Positivação aberta por cliente: o faturamento de quem entrou, saiu ou manteve; ganhos − perdidos = a diferença do mês.
+        function renderBuyers(item, chosen) {
+            let filterNode = byId('cmCompositionFilter');
+            if (!filterNode) {
+                filterNode = h('div', 'mx-segment-toggle cm-buyer-filter', null, null);
+                filterNode.id = 'cmCompositionFilter';
+                filterNode.setAttribute('role', 'group');
+                filterNode.setAttribute('aria-label', 'Mostrar clientes');
+                dimsNode.after(filterNode);
+            }
+            const counts = chosen.summary;
+            filterNode.replaceChildren();
+            [['todos', `Todos (${N0.format(chosen.count)})`], ...Object.entries(BUYER_SITUATION).map(([key, spec]) => [key, `${spec.filter} (${N0.format(counts[key] || 0)})`])].forEach(([key, text]) => {
+                const button = h('button', key === buyerFilter ? 'is-active' : null, text, filterNode);
+                button.type = 'button';
+                button.setAttribute('aria-pressed', key === buyerFilter ? 'true' : 'false');
+                button.addEventListener('click', () => { buyerFilter = key; renderComposition(); });
+            });
+            const rows = chosen.rows.filter((row) => buyerFilter === 'todos' || row.situation === buyerFilter);
+            const tableColumns = [{ label: 'Cliente' }, { label: 'Situação' }, { label: `Faturamento ${composition.label}`, num: true },
+                { label: `Faturamento ${composition.previous_label}`, num: true }, { label: 'Diferença', num: true }, { label: 'Variação', num: true }];
+            compositionView = { buyers: true, rows };
+            const sum = (key) => rows.reduce((acc, row) => acc + (row[key] || 0), 0);
+            const totalNow = sum('value_now');
+            const totalBefore = sum('value_before');
+            drawTable(compositionNode, tableColumns, rows.map((row, index) => {
+                let label = row.label;
+                if (row.href) { label = document.createElement('a'); label.href = row.href; label.textContent = row.label; }
+                const spec = BUYER_SITUATION[row.situation];
+                const badgeNode = document.createElement('span');
+                badge(spec.tone, spec.label, badgeNode).title = row.situation === 'ganho' ? `Comprou em ${composition.label} e não em ${composition.previous_label}`
+                    : row.situation === 'perdido' ? `Comprou em ${composition.previous_label} e não em ${composition.label}` : 'Comprou nos dois meses';
+                const delta = (row.value_now || 0) - (row.value_before || 0);
+                return {
+                    index,
+                    cells: [
+                        { content: label, sub: row.sub || null, className: 'cm-wrap' }, { content: badgeNode },
+                        { content: row.value_now ? money(row.value_now) : '–', title: moneyFull(row.value_now), className: 'cm-strong' },
+                        { content: row.value_before ? money(row.value_before) : '–', title: moneyFull(row.value_before) },
+                        { content: `${delta > 0 ? '+' : ''}${money(delta)}`, className: delta > 0 ? 'cm-good' : delta < 0 ? 'cm-bad' : '' },
+                        { content: signedPct(row.value_before ? row.value_now / row.value_before - 1 : null), className: row.value_before ? (row.value_now >= row.value_before ? 'cm-good' : 'cm-bad') : '' },
+                    ],
+                };
+            }), {
+                className: 'cm-composition', empty: 'Nenhum cliente nesta situação.',
+                footer: [`Total (${N0.format(rows.length)} ${rows.length === 1 ? 'cliente' : 'clientes'})`, '', money(totalNow), money(totalBefore),
+                    `${totalNow - totalBefore > 0 ? '+' : ''}${money(totalNow - totalBefore)}`, signedPct(totalBefore ? totalNow / totalBefore - 1 : null)],
+            });
+            const total = item.total;
+            const diff = finite(total.now) && finite(total.before) ? total.now - total.before : null;
+            setStatus(compositionNote, `${N0.format(counts.ganho || 0)} ganhos − ${N0.format(counts.perdido || 0)} perdidos = ${diff > 0 ? '+' : ''}${N0.format(diff || 0)} clientes `
+                + `(de ${N0.format(total.before || 0)} para ${N0.format(total.now || 0)}) · ${N0.format(counts.manteve || 0)} mantiveram${chosen.limited ? ` · mostrando ${chosen.rows.length} de ${N0.format(chosen.count)}` : ''}`);
+        }
         D.attach(compositionNode, {
             name: 'O que explica o mês',
             label: (index) => (compositionView && compositionView.rows[index] ? compositionView.rows[index].label : ''),
             table: () => {
                 if (!compositionView) return { columns: [], rows: [] };
+                if (compositionView.buyers) {
+                    return {
+                        columns: [{ key: 'label', label: 'Cliente', sub: 'sub', href: 'href' }, { key: 'situation_label', label: 'Situação' },
+                            { key: 'value_now', label: `Faturamento ${composition.label}`, type: 'money', total: true, strong: true },
+                            { key: 'value_before', label: `Faturamento ${composition.previous_label}`, type: 'money', total: true },
+                            { key: 'delta_value', label: 'Diferença', type: 'money', total: true }],
+                        rows: compositionView.rows.map((row, index) => ({
+                            ...row, situation_label: BUYER_SITUATION[row.situation].label, delta_value: (row.value_now || 0) - (row.value_before || 0), __index: index,
+                        })),
+                    };
+                }
                 const { unit, share, volume, name } = compositionView;
                 const type = VALUE_TYPE[unit] || 'dec';
                 const columns = [{ key: 'label', label: name, sub: 'sub', href: 'href' }, { key: 'now', label: composition.label, type, total: share, strong: true },
