@@ -124,6 +124,9 @@
 .cm-goal-line { fill: none; stroke: var(--cm-goal); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
 .cm-goal-dot { fill: var(--cm-goal); stroke: var(--mx-card); stroke-width: 1.5; pointer-events: none; }
 .cm-combo-band { fill: var(--mx-accent-soft); }
+.cm-bar-label { fill: var(--mx-muted); font-family: var(--mx-font); font-size: 9.5px; font-variant-numeric: tabular-nums; pointer-events: none;
+    paint-order: stroke; stroke: var(--mx-card); stroke-width: 3px; stroke-linejoin: round; }
+.cm-bar-label.is-current { fill: var(--mx-text); font-weight: 700; }
 .cm-combo-svg .mx-live-hit:hover { fill: color-mix(in srgb, var(--mx-text) 5%, transparent); }
 .mx-live-axis.cm-axis-on { fill: var(--mx-text); font-weight: 700; }
 .cm-combo-legend { justify-content: center; }

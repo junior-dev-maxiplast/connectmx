@@ -187,8 +187,13 @@
             plot.replaceChildren();
             const width = Math.max(plot.clientWidth || container.clientWidth || 640, 280);
             const narrow = width < 520;
-            const height = narrow ? 230 : (options.height || 290);
-            const pad = { top: 14, right: 10, bottom: 26, left: narrow ? 50 : 64 };
+            // Valor resumido acima de cada coluna (na vertical, para caber): todos os anos quando a coluna é larga o
+            // bastante; na tela estreita, só o ano atual; sem espaço nenhum, sem rótulo.
+            const slotGuess = (width - (narrow ? 60 : 74)) / Math.max(data.labels.length, 1);
+            const barGuess = Math.min(slotGuess * 0.8, 60) / data.series.length;
+            const labelMode = !options.label ? 'none' : barGuess >= 9 ? 'all' : slotGuess >= 14 ? 'current' : 'none';
+            const height = (narrow ? 230 : (options.height || 290)) + (labelMode === 'none' ? 0 : 44);
+            const pad = { top: labelMode === 'none' ? 14 : 58, right: 10, bottom: 26, left: narrow ? 50 : 64 };
             const root = svgNode('svg', { viewBox: `0 0 ${width} ${height}`, class: 'mx-live-svg cm-combo-svg', role: 'img', 'aria-label': data.label }, plot);
             const plotW = width - pad.left - pad.right;
             const plotH = height - pad.top - pad.bottom;
@@ -229,6 +234,21 @@
                     if (finite(value)) svgNode('circle', { cx: x(index), cy: y(value), r: narrow ? 3 : 3.6, class: 'cm-goal-dot', opacity: progress }, root);
                 });
             }
+            if (labelMode !== 'none' && progress >= 1) {
+                const last = data.series.length - 1;
+                data.series.forEach((series, position) => {
+                    if (labelMode === 'current' && position !== last) return;
+                    series.values.forEach((value, index) => {
+                        if (!finite(value) || value <= 0) return;
+                        const cx = x(index) - group / 2 + bar * position + bar / 2;
+                        const ty = y(value) - 4;
+                        svgNode('text', {
+                            x: cx.toFixed(1), y: ty.toFixed(1), transform: `rotate(-90 ${cx.toFixed(1)} ${ty.toFixed(1)})`, 'text-anchor': 'start', 'dominant-baseline': 'central',
+                            class: `cm-bar-label${position === last ? ' is-current' : ''}`,
+                        }, root).textContent = options.label(value);
+                    });
+                });
+            }
             data.labels.forEach((label, index) => {
                 const hit = svgNode('rect', {
                     x: x(index) - slot / 2, y: pad.top, width: slot, height: plotH, fill: 'transparent', class: 'mx-live-hit', tabindex: 0,
@@ -266,6 +286,7 @@
         return {
             update(next) {
                 data = next;
+                hideTip();  // a dica aberta era do indicador anterior
                 stop();
                 stop = L.tween(0, 1, L.reduceMotion ? 0 : 520, (value) => { progress = value; draw(); });
             },
@@ -766,9 +787,18 @@
             if (detail.unit === 'price') return `R$ ${N2.format(value)}`;
             return Number.isInteger(Math.round(value * 1000) / 1000) ? N0.format(value) : N1.format(value);
         };
+        // Rótulo acima da coluna: o valor resumido ("R$ 20,0 mi", "R$ 35,8 mil", "1.247 t", "201", "R$ 25,95").
+        const shortValue = (value) => {
+            const abs = Math.abs(value);
+            if (detail.unit === 'money') return abs >= 1e6 ? `R$ ${N1.format(value / 1e6)} mi` : abs >= 1e3 ? `R$ ${N1.format(value / 1e3)} mil` : `R$ ${N0.format(value)}`;
+            if (detail.unit === 'kg') return abs >= 1000 ? `${N0.format(value / 1000)} t` : `${N0.format(value)} kg`;
+            if (detail.unit === 'price') return `R$ ${N2.format(value)}`;
+            return Number.isInteger(value) ? N0.format(value) : N1.format(value);
+        };
         const chart = comboChart(byId('cmDetailChart'), {
             name: 'Indicador mês a mês',
             axis: axisText,
+            label: shortValue,
             describe: (index) => `${NAMES[index]}: real ${show(detail.unit, detail.series.real[index], true)}, meta ${show(detail.unit, detail.series.goal[index], true)}`,
             tip: (index) => {
                 const series = detail.series;
