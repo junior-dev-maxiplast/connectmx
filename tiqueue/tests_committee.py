@@ -326,7 +326,7 @@ class CommitteePanelDataTests(NamesMixin, TestCase):
         before, board = result["moments"]
         self.assertEqual([block["minutes"] for block in before["blocks"]], [10, 50, 20, 10])
         self.assertEqual((before["minutes"], board["minutes"]), (90, 90))
-        self.assertEqual(before["blocks"][1]["status"]["text"], "4 fora do alvo · 3 sem justificativa")
+        self.assertEqual(before["blocks"][1]["status"]["text"], "4 abaixo da meta · 3 sem a justificativa obrigatória")
         self.assertEqual(before["blocks"][1]["target"], "aba:faturamento")
         self.assertEqual(before["blocks"][2]["status"], {"tone": "bad", "text": '4 indicadores "Abaixo" sem ação'})
         self.assertEqual(board["blocks"][2]["status"]["text"], "Faturamento, Peso, Clientes novos, Preço médio")
@@ -626,7 +626,9 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.assertEqual(deviation["real"], "R$ 860")
         self.assertEqual(len(minutes["rows"]), 9)
         self.assertEqual(len(minutes["current"]), 3)  # mês corrente: projeção, pedidos em risco e oportunidades
-        for text in ("Ata do comitê", "Reunião de 10/06/2026", "1. Resultado do mês", "2. Desvios e planos", "3. Decisões e ações desta reunião",
+        self.assertEqual([row["key"] for row in minutes["missing_notes"]], ["peso", "preco"])  # faturamento já foi justificado
+        for text in ("Ata do comitê", "Reunião de 10/06/2026", "1. Resultado do mês", "2. Desvios, planos e destaques", "3. Decisões e ações desta reunião",
+                     "Falta a justificativa obrigatória (abaixo da meta): Peso (t), Preço médio (R$/kg)",
                      "4. Pendências de comitês anteriores", "Decidir reajuste", "Imprimir ou salvar PDF"):
             self.assertContains(response, text)
         self.assertContains(response, f'href="{url}?ano=2026&amp;mes=6&amp;data=2026-06-10"', html=False)  # o mês mantém a reunião
@@ -640,6 +642,56 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.assertContains(self.client.get(f"{url}?ano=2026&mes=5&data=2026-06-10"), "Ana, Rui e Diretoria")
         self.patches["load_facts"].side_effect = RuntimeError("ORA-12541")
         self.assertContains(self.client.get(f"{url}?ano=2026&mes=5"), "Não foi possível montar a ata.")
+
+    def test_justification_required_only_below_goal(self):
+        # Maio: faturamento, peso e preço "Abaixo"; positivação no alvo (2 contra a meta de 2); novos sem meta.
+        CommitteeValue.objects.create(year=2026, month=5, key="meta.positivacao", value=2)
+        response = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        rows = {row["key"]: row for row in response.context["panel_payload"]["rows"]}
+        self.assertEqual((rows["faturamento"]["note_required"], rows["positivacao"]["note_required"], rows["novos"]["note_required"]), (True, False, False))
+        sheets = {sheet["key"]: sheet for sheet in response.context["sheets"]}
+        self.assertTrue(sheets["faturamento"]["pending"])
+        self.assertFalse(sheets["positivacao"]["pending"])
+        self.assertContains(response, 'title="Falta a justificativa obrigatória">!</span>', count=3, html=False)
+        # Abaixo da meta: não grava vazia.
+        refused = self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "faturamento", "texto": "  ", "acao": ""})
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("A justificativa é obrigatória", refused.json()["error"])
+        self.assertFalse(CommitteeNote.objects.filter(indicator="faturamento").exists())
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "faturamento", "texto": "Férias coletivas"}).status_code, 200)
+        # No alvo ou sem meta: opcional (com texto ou vazia).
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "positivacao", "texto": "Campanha de reativação"}).status_code, 200)
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "positivacao", "texto": ""}).status_code, 200)
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "novos", "texto": ""}).status_code, 200)
+        self.assertFalse(self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5").context["sheets"][1]["pending"])
+        # Sem o ERP não há status: a tela cobra, o servidor não bloqueia.
+        self.patches["load_facts"].side_effect = RuntimeError("ORA-12541")
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "peso", "texto": ""}).status_code, 200)
+
+    def test_goals_and_data_need_the_edit_permission(self):
+        user = User.objects.create_user(username="super5", password="x", userId="super5", email="s5@example.com")
+        DashboardAccess.objects.create(user=user, dashboard=Dashboard.objects.get(slug="commercial-committee"))
+        self.login(user)
+        payload = {"ano": 2026, "metas": {"positivacao": {"5": "180"}}, "oportunidades": {"6": "1000"}, "tolerancia": "10"}
+        refused = self.post("dashesCommitteeGoalsSave", payload)
+        self.assertEqual(refused.status_code, 403)
+        self.assertIn("Editar metas e dados do comitê", refused.json()["error"])
+        self.assertFalse(CommitteeValue.objects.exists())
+        panel = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        self.assertFalse(panel.context["page_config"]["can_edit"])
+        goals = self.client.get(reverse("dashesCommitteeGoals") + "?ano=2026")
+        self.assertFalse(goals.context["page_config"]["can_edit"])
+        self.assertContains(goals, "Somente leitura.")
+        self.assertNotContains(goals, 'id="cmGoalsSave"')
+        # Justificativas continuam liberadas para quem acessa o comitê.
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "novos", "texto": "Sem campanha no mês"}).status_code, 200)
+        user.can_edit_committee = True
+        user.save(update_fields=["can_edit_committee"])
+        self.assertEqual(self.post("dashesCommitteeGoalsSave", payload).status_code, 200)
+        self.assertEqual(CommitteeValue.objects.filter(key="meta.positivacao").count(), 1)
+        self.assertTrue(self.client.get(reverse("dashesCommitteeGoals") + "?ano=2026").context["page_config"]["can_edit"])
+        self.login(self.admin)  # administrador sempre pode
+        self.assertTrue(self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5").context["page_config"]["can_edit"])
 
     def test_roteiro_closes_with_the_minutes(self):
         response = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")

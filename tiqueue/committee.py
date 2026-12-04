@@ -130,6 +130,13 @@ WEEKLY_LABELS = {"oportunidades": "Oportunidades abertas · valor ponderado (R$)
 MAX_NOTE = 200
 # Participantes e observações da ata do mês (CommitteeNote com este "indicador").
 MINUTES_KEY = "ata"
+# Justificativa do mês: obrigatória no que está abaixo da meta ("Abaixo" ou "Atenção"); opcional no resto,
+# inclusive no que está no alvo (vale registrar o que explica um bom resultado).
+NOTE_REQUIRED = ("abaixo", "atencao")
+
+
+def note_required(status):
+    return status in NOTE_REQUIRED
 STATUS_LABELS = {
     "no_alvo": "No alvo", "atencao": "Atenção", "abaixo": "Abaixo",
     "sem_meta": "Sem meta", "sem_dado": "Sem dado", "andamento": "Em andamento",
@@ -510,7 +517,7 @@ def panel_data(year, month, today):
             "real": real, "goal": goal, "rm": change(real, goal), "previous": previous, "vs_previous": change(real, previous),
             "acc_real": acc_real, "acc_goal": acc_goal, "acc_rm": change(acc_real, acc_goal),
             "acc_previous": acc_previous, "acc_vs_previous": change(acc_real, acc_previous),
-            "status": status, "status_label": STATUS_LABELS[status],
+            "status": status, "status_label": STATUS_LABELS[status], "note_required": note_required(status),
             "series": {"real": values[0][key], "previous": values[1][key], "previous2": values[2][key], "goal": goals[key]},
             "note": {
                 "text": note.text if note else "",
@@ -537,6 +544,17 @@ def panel_data(year, month, today):
             "open": open_actions.count(),
         },
     }
+
+
+def month_status(year, month, today):
+    """Status de cada indicador no mês, sem montar o painel inteiro: valida a justificativa obrigatória."""
+    facts = load_facts(year, today)
+    detail = goal_detail(year)
+    values = by_key(year_values(facts, year, detail["basis"], today))
+    running = month_key(year, month) == month_key(today.year, today.month)
+    limit = tolerance()
+    return {item["key"]: status_of(values[item["key"]][month - 1], detail["goals"][item["key"]][month - 1], item["dir"], limit, running)
+            for item in INDICATORS}
 
 
 def current_month_summary(today):
@@ -602,7 +620,8 @@ RITUAL_RULES = [
 RITUAL_FILL = [
     ("Real do mês", "Automático: vem do ERP assim que o mês fecha. Nada a digitar."),
     ("Metas", "Faturamento e peso vêm do orçamento do ano (Metas de Vendas). As dos outros indicadores, em \"Metas e dados\"."),
-    ("Justificativa e ação nº", "Na aba de cada indicador, pelo supervisor, no pré-comitê (fato e número)."),
+    ("Justificativa e ação nº", "Na aba de cada indicador, pelo supervisor, no pré-comitê (fato e número). Obrigatória no que está abaixo da meta "
+                                "(\"Abaixo\" ou \"Atenção\"); opcional no que está no alvo, para registrar o que explica o bom resultado."),
     ("Ações e decisões", "Na tela Ações e decisões: numeração automática, responsável, diretoria, prazo e status."),
     ("Cores", "Verde = no alvo · amarelo = atenção (até a tolerância) · vermelho = abaixo · cinza = sem meta."),
 ]
@@ -652,14 +671,15 @@ def ritual(data, current=None):
         month_status = {"tone": "bad" if counts["abaixo"] else "warn" if counts["atencao"] else "good",
                         "text": f"{counts['no_alvo']} no alvo · {counts['atencao']} em atenção · {counts['abaixo']} abaixo · {counts['sem_meta']} sem meta"}
         notes_status = {"tone": "warn" if without_note else "good",
-                        "text": f"{_plural(len(out), 'fora do alvo', 'fora do alvo')} · {_plural(len(without_note), 'sem justificativa', 'sem justificativa')}"}
+                        "text": f"{len(out)} abaixo da meta · {_plural(len(without_note), 'sem a justificativa obrigatória', 'sem a justificativa obrigatória')}"}
         plans_status = {"tone": "bad" if without_action else "good",
                         "text": _plural(len(without_action), 'indicador "Abaixo" sem ação', 'indicadores "Abaixo" sem ação')}
         deviations = {"tone": "warn" if out else "good", "text": ", ".join(row["tab"] for row in out) or "nenhum indicador fora do alvo"}
     moments = [
         {"title": "Momento 1 · Pré-comitê com os supervisores", "when": "até 2 dias antes", "blocks": [
             {"title": "Ações anteriores", "minutes": 10, "where": "Ações e decisões: o que venceu ou ficou parado.", "target": "pagina:acoes", "status": overdue},
-            {"title": "Indicador por indicador", "minutes": 50, "where": "Abas de cada indicador (gráfico + tabela): o supervisor apresenta e escreve a justificativa e o nº da ação na própria aba.",
+            {"title": "Indicador por indicador", "minutes": 50, "where": "Abas de cada indicador (gráfico + tabela): o supervisor apresenta e escreve a justificativa "
+             "(obrigatória no que está abaixo da meta, opcional no que está no alvo) e o nº da ação na própria aba.",
              "target": first_out, "status": notes_status},
             {"title": "Planos de ação", "minutes": 20, "where": "Ações e decisões, tipo \"Plano de ação\": um para cada indicador \"Abaixo\", com responsável e prazo.",
              "target": "pagina:acoes", "status": plans_status},
@@ -758,7 +778,7 @@ def minutes(data, meeting, actions, current=None):
             "vs_previous": fmt_value("pct", row["vs_previous"]), "note": row["note"]["text"], "note_by": row["note"]["by"],
             "action_number": row["note"]["action"], "action": action,
         })
-    deviations = [row for row in rows if row["status"] in ("abaixo", "atencao")]
+    deviations = [row for row in rows if row["status"] in NOTE_REQUIRED]
     iso = meeting.isoformat()
     decided = [item for item in actions if item["committee_date"] == iso]
     pending = [item for item in actions if item["committee_date"] < iso and item["status"] not in ("concluido", "cancelado")]
@@ -777,6 +797,9 @@ def minutes(data, meeting, actions, current=None):
         ]
     return {
         "meeting": meeting, "month_label": data["month_label"], "running": data["running"], "rows": rows, "deviations": deviations,
+        # Justificativas obrigatórias que faltam e os destaques (no alvo, com justificativa).
+        "missing_notes": [row for row in deviations if not row["note"]],
+        "highlights": [row for row in rows if row["status"] == "no_alvo" and row["note"]],
         "decided": decided, "decisions": [item for item in decided if item["kind"] == "decisao"],
         "plans": [item for item in decided if item["kind"] != "decisao"], "pending": pending,
         "overdue": [item for item in pending if item["overdue"]], "counts": counts, "current": summary,
@@ -1311,5 +1334,5 @@ __all__ = [
     "INDICATORS", "INDICATOR_BY_KEY", "TYPED_GOALS", "STATUS_LABELS", "build_facts", "load_facts", "month_metrics",
     "indicator_values", "year_values", "goal_series", "status_of", "accumulate", "panel_data", "current_month_summary",
     "drill", "top_customers", "default_month", "root_of", "parse_number", "parse_date", "tolerance", "date",
-    "composition", "ritual", "minutes", "fmt_value",
+    "composition", "ritual", "minutes", "fmt_value", "month_status", "note_required",
 ]

@@ -1,7 +1,7 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=5">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=7">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head cm-no-print">
@@ -48,6 +48,7 @@
             <span class="mx-badge is-info">{{ minutes.decided|length }} ação(ões) e decisão(ões) nesta reunião</span>
             {% if minutes.overdue %}<span class="mx-badge is-bad">{{ minutes.overdue|length }} pendência(s) vencida(s)</span>{% endif %}
         </p>
+        {% if minutes.missing_notes %}<p class="cm-minutes-alert">Falta a justificativa obrigatória (abaixo da meta): {% for row in minutes.missing_notes %}{{ row.label }}{% if not forloop.last %}, {% endif %}{% endfor %}. <a class="cm-no-print" href="{{ panel_url }}">Justificar no Painel →</a></p>{% endif %}
     </header>
 
     <section class="cm-minutes-section">
@@ -89,7 +90,7 @@
     </section>
 
     <section class="cm-minutes-section">
-        <h4>2. Desvios e planos</h4>
+        <h4>2. Desvios, planos e destaques</h4>
         {% for row in minutes.deviations %}
         <div class="cm-deviation is-{{ row.tone }}">
             <p><strong>{{ row.label }}</strong> <span class="mx-badge is-{{ row.tone }}">{{ row.status_label }}</span> real {{ row.real }} contra meta {{ row.goal }} ({{ row.rm }})</p>
@@ -103,6 +104,15 @@
         {% empty %}
         <p class="cm-minutes-muted">Nenhum indicador em "Abaixo" ou "Atenção" no mês.</p>
         {% endfor %}
+        {% if minutes.highlights %}
+        <h5 class="cm-minutes-sub">Destaques: no alvo, com justificativa</h5>
+        {% for row in minutes.highlights %}
+        <div class="cm-deviation is-good">
+            <p><strong>{{ row.label }}</strong> <span class="mx-badge is-good">{{ row.status_label }}</span> real {{ row.real }} contra meta {{ row.goal }} ({{ row.rm }})</p>
+            <p><span class="cm-minutes-muted">Justificativa:</span> {{ row.note }}{% if row.note_by %} <span class="cm-minutes-muted">({{ row.note_by }})</span>{% endif %}</p>
+        </div>
+        {% endfor %}
+        {% endif %}
     </section>
 
     <section class="cm-minutes-section">
@@ -157,6 +167,6 @@
 {% block scripts %}
 {% if not data_error %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=5"></script>
+<script src="{% static '/js/committee.js' %}?v=7"></script>
 {% endif %}
 {% endblock %}

@@ -1,7 +1,7 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=5">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=7">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head">
@@ -16,6 +16,7 @@
 </div>
 {% include "tiqueue/maxisys/committee_nav.html" %}
 {% if data_error %}<div class="mx-alert is-warn" role="alert"><svg class="mx-ico"><use href="#mx-i-alert"/></svg><div>{{ data_error }}</div></div>{% endif %}
+{% if not can_edit %}<div class="mx-alert is-info" role="status"><svg class="mx-ico"><use href="#mx-i-info"/></svg><div><strong>Somente leitura.</strong> Você não tem permissão para alterar as metas e os dados do comitê. Um administrador libera em Cadastro de usuários, opção "Editar metas e dados do comitê".</div></div>{% endif %}
 
 <section class="mx-section">
     <article class="mx-card" id="cmGoalsCard">
@@ -24,7 +25,7 @@
         <div class="mx-table-wrap cm-grid-wrap" id="cmGoalsGrid"></div>
         <div class="cm-form-tools">
             <label class="cm-field cm-inline"><span>Tolerância "Atenção" (%)</span><input class="mx-input cm-small" id="cmTolerance" inputmode="decimal"></label>
-            <button type="button" class="mx-btn" id="cmGoalsSave">Salvar metas e números</button>
+            {% if can_edit %}<button type="button" class="mx-btn" id="cmGoalsSave">Salvar metas e números</button>{% endif %}
             <span class="cm-status-text" id="cmGoalsStatus" role="status" aria-live="polite"></span>
         </div>
     </article>
@@ -50,5 +51,5 @@
 
 {% block scripts %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=5"></script>
+<script src="{% static '/js/committee.js' %}?v=7"></script>
 {% endblock %}

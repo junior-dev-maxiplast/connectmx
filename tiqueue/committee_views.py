@@ -80,6 +80,16 @@ def _who(user):
     return (user.get_full_name() or user.username) if user and user.is_authenticated else ""
 
 
+def _can_edit(user):
+    """Pode gravar as metas e os dados digitados do comitê: opção "Editar metas e dados do comitê" do cadastro
+    do usuário, ou administrador. Justificativas, ações e a ata não dependem disto."""
+    return bool(user and user.is_authenticated and getattr(user, "can_edit_committee_data", False))
+
+
+NO_EDIT = ("Sem permissão para alterar as metas e os dados do comitê. Peça a um administrador para marcar "
+           "\"Editar metas e dados do comitê\" no seu cadastro de usuário.")
+
+
 # ---------------------------------------------------------------------------
 # Painel
 # ---------------------------------------------------------------------------
@@ -116,7 +126,7 @@ def dashesCommitteePanel(request):
         "page_config": {
             "detail_url": reverse("dashesCommitteeDetail"), "note_url": reverse("dashesCommitteeNoteSave"),
             "actions_url": reverse("dashesCommitteeActions"), "goals_url": goals_url, "save_url": reverse("dashesCommitteeGoalsSave"),
-            "year": year, "month": month,
+            "year": year, "month": month, "can_edit": _can_edit(request.user),
         },
     })
     return render(request, "tiqueue/maxisys/committee_panel.html", context)
@@ -126,7 +136,8 @@ def _sheets(data):
     """Mini abas do Painel, na ordem da planilha: o painel, uma por indicador (com o status), os dados e o roteiro."""
     sheets = [{"key": "painel", "label": "Painel", "kind": "painel"}]
     for row in data["rows"]:
-        sheets.append({"key": row["key"], "label": row["tab"], "kind": "indicador", "status": row["status"], "status_label": row["status_label"]})
+        sheets.append({"key": row["key"], "label": row["tab"], "kind": "indicador", "status": row["status"], "status_label": row["status_label"],
+                       "pending": row["note_required"] and not row["note"]["text"]})
     sheets.append({"key": "dados", "label": "Dados", "kind": "dados"})
     sheets.append({"key": "roteiro", "label": "Roteiro", "kind": "roteiro"})
     return sheets
@@ -225,6 +236,16 @@ def dashesCommitteeNoteSave(request):
     text = str(payload.get("texto") or "").strip()
     if len(text) > MAX_TEXT:
         return JsonResponse({"error": f"A justificativa passa de {MAX_TEXT} caracteres."}, status=400)
+    if not text and indicator in committee.INDICATOR_BY_KEY:
+        # Obrigatória só no que está abaixo da meta ("Abaixo" ou "Atenção"); no alvo ou sem meta, é opcional.
+        try:
+            status = committee.month_status(year, month, date.today()).get(indicator)
+        except Exception:
+            status = None  # sem o ERP não dá para saber o status: a tela já cobra a justificativa
+        if committee.note_required(status):
+            label = committee.INDICATOR_BY_KEY[indicator]["label"]
+            return JsonResponse({"error": f"A justificativa é obrigatória: {label} está em \"{committee.STATUS_LABELS[status]}\" "
+                                          f"(abaixo da meta) em {committee.MONTH_NAMES[month - 1]} de {year}. Escreva o fato e o número."}, status=400)
     raw_action = payload.get("acao") if indicator != committee.MINUTES_KEY else None
     action = _int(raw_action) if raw_action not in (None, "") else None
     if raw_action not in (None, "") and action is None:
@@ -498,9 +519,10 @@ def dashesCommitteeGoals(request):
             {"label": "Peso (kg)", "values": erp["peso"], "unit": "kg"},
         ],
         "erp_basis": sales_budget.BASIS_LABELS.get(erp["basis"], erp["basis"]), "erp_sources": erp.get("sources", {}),
-        "gaps": GAPS, "sales_goals_url": reverse("dashesSalesGoalsPage"),
+        "gaps": GAPS, "sales_goals_url": reverse("dashesSalesGoalsPage"), "can_edit": _can_edit(request.user),
         "page_config": {
             "save_url": reverse("dashesCommitteeGoalsSave"), "year": year, "rows": rows, "weekly": weekly, "tolerance": committee.tolerance(),
+            "can_edit": _can_edit(request.user),
         },
     }
     return render(request, "tiqueue/maxisys/committee_goals.html", context)
@@ -536,7 +558,9 @@ def dashesCommitteeGoalsSave(request):
     """Grava o que não sai de consulta: metas (`metas`: {indicador: valores}), números da Revisão Semanal
     (`oportunidades`, `pedidos_risco`), a observação de cada um (`notas`: {chave: texto}) e a tolerância. Valores:
     lista de 12 meses ou {mês: valor} (só esses meses); vazio apaga o mês. Serve a "Metas e dados" e ao botão
-    "Preencher" do Painel."""
+    "Preencher" do Painel. Só para quem tem a permissão de editar metas e dados do comitê (ou é administrador)."""
+    if not _can_edit(request.user):
+        return JsonResponse({"error": NO_EDIT}, status=403)
     payload = _json(request)
     if payload is None:
         return JsonResponse({"error": "Pedido inválido."}, status=400)

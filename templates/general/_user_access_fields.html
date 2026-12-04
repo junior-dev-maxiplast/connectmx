@@ -32,6 +32,13 @@ para o estado inicial do acesso interno (o modal de edição preenche via JS).
     {% endfor %}
     <p class="cx-hint">Administradores do sistema enxergam todos os painéis, independente do que estiver marcado.</p>
 
+    <div class="cx-fieldset-title">Comitê Comercial</div>
+    <label class="cx-check" for="{{ prefix }}_can_edit_committee">
+        <input id="{{ prefix }}_can_edit_committee" type="checkbox" name="can_edit_committee">
+        <span>Editar metas e dados do comitê</span>
+    </label>
+    <p class="cx-hint">Sem esta opção, as metas e os dados digitados do comitê (tela "Metas e dados", botão "Preencher" e tolerância) ficam só para leitura. Justificativas e ações continuam liberadas para quem acessa o painel. Administradores do sistema sempre podem editar.</p>
+
     <div class="cx-fieldset-title">Limite de análises de IA</div>
     <div class="cx-field">
         <label for="{{ prefix }}_dashes_ai_daily_limit">Consultas de IA por dia</label>

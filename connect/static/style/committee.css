@@ -83,6 +83,17 @@
 .cm-dir { display: inline-block; width: 14px; color: var(--mx-faint); font-weight: 700; }
 .cm-dir.is-down { color: var(--mx-info); }
 .cm-note-cell { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; color: var(--mx-muted); }
+/* Justificativa: obrigatória (vermelho) no que está abaixo da meta; opcional (discreto) no resto. */
+.cm-note-btn {
+    height: 22px; padding: 0 8px; border: 1px solid var(--mx-border); border-radius: 6px; background: transparent;
+    color: var(--mx-faint); font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.cm-note-btn:hover { color: var(--mx-accent); border-color: var(--mx-accent); }
+.cm-note-btn.is-required { border-color: color-mix(in srgb, var(--mx-bad) 55%, var(--mx-border)); background: color-mix(in srgb, var(--mx-bad) 12%, transparent); color: var(--mx-bad); font-weight: 700; }
+.cm-note-btn:focus-visible { outline: 2px solid var(--mx-accent); outline-offset: 1px; }
+.cm-required { margin-left: 4px; padding: 1px 7px; border-radius: 99px; background: var(--mx-card-2); color: var(--mx-faint); font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.cm-required.is-required { background: color-mix(in srgb, var(--mx-bad) 14%, transparent); color: var(--mx-bad); }
+.cm-tab-alert { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--mx-bad); color: #fff; font-size: 10px; font-weight: 800; line-height: 1; }
 
 /* Aba do indicador: título, cards, gráfico com a definição e a justificativa ao lado, tabela e composição. */
 .cm-sheet-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
@@ -237,6 +248,10 @@
 .cm-deviation { margin: 0 0 10px; padding: 10px 12px; border-left: 3px solid var(--mx-border); border-radius: 0 8px 8px 0; background: var(--mx-card-2); }
 .cm-deviation.is-bad { border-left-color: var(--mx-bad); }
 .cm-deviation.is-warn { border-left-color: var(--mx-warn); }
+.cm-deviation.is-good { border-left-color: var(--mx-good); }
+.cm-minutes-sub { margin: 14px 0 8px; color: var(--mx-text); font-size: 12.5px; font-weight: 800; }
+.cm-minutes-alert { margin-top: 10px !important; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--mx-bad) 12%, transparent); color: var(--mx-bad) !important; font-weight: 700; }
+.cm-minutes-alert a { color: inherit; }
 .cm-deviation p:last-child { margin-bottom: 0; }
 .cm-minutes-facts { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .cm-minutes-facts dd small { display: block; margin-top: 2px; color: var(--mx-muted); font-weight: 400; }

@@ -1,13 +1,13 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=5">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=7">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head">
     <div>
         <h2>Comitê Comercial · Painel</h2>
-        <p>O que aconteceu no mês e no acumulado. Justificar só o que está em "Abaixo" ou "Atenção" · mensal, até o dia 10: pré-comitê com os supervisores e comitê com a Diretoria{% if data %} · dados das {{ data.loaded_at }}{% endif %}</p>
+        <p>O que aconteceu no mês e no acumulado. Justificativa obrigatória no que está abaixo da meta ("Abaixo" ou "Atenção") e opcional no que está no alvo · mensal, até o dia 10: pré-comitê com os supervisores e comitê com a Diretoria{% if data %} · dados das {{ data.loaded_at }}{% endif %}</p>
     </div>
     <div class="mx-toolbar-group">
         <span class="mx-toolbar-label">Ano</span>
@@ -31,7 +31,7 @@
 
 {# Mini abas, como as abas da planilha: o painel, uma por indicador (com o status do mês), os dados e o roteiro. #}
 <div class="cm-sheets" role="tablist" aria-label="Abas do comitê" id="cmSheets">
-    {% for sheet in sheets %}<button type="button" class="cm-sheet-tab{% if forloop.first %} is-active{% endif %} is-{{ sheet.kind }}" role="tab" id="cmTab-{{ sheet.key }}" data-cm-sheet="{{ sheet.key }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" aria-controls="{% if sheet.kind == 'indicador' %}cmSheetIndicator{% else %}cmSheet-{{ sheet.key }}{% endif %}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"{% if sheet.status %} title="{{ sheet.status_label }}"{% endif %}>{% if sheet.status %}<i class="cm-dot is-{{ sheet.status }}" aria-hidden="true"></i>{% elif sheet.kind == 'painel' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-chart"/></svg>{% elif sheet.kind == 'dados' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-layers"/></svg>{% else %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-info"/></svg>{% endif %}<span>{{ sheet.label }}</span>{% if sheet.status %}<span class="mx-sr-only"> · {{ sheet.status_label }}</span>{% endif %}{% if sheet.kind == 'roteiro' and ritual.pending %}<span class="cm-tab-count" title="Itens a validar">{{ ritual.pending }}</span>{% endif %}</button>{% endfor %}
+    {% for sheet in sheets %}<button type="button" class="cm-sheet-tab{% if forloop.first %} is-active{% endif %} is-{{ sheet.kind }}" role="tab" id="cmTab-{{ sheet.key }}" data-cm-sheet="{{ sheet.key }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" aria-controls="{% if sheet.kind == 'indicador' %}cmSheetIndicator{% else %}cmSheet-{{ sheet.key }}{% endif %}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"{% if sheet.status %} title="{{ sheet.status_label }}"{% endif %}>{% if sheet.status %}<i class="cm-dot is-{{ sheet.status }}" aria-hidden="true"></i>{% elif sheet.kind == 'painel' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-chart"/></svg>{% elif sheet.kind == 'dados' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-layers"/></svg>{% else %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-info"/></svg>{% endif %}<span>{{ sheet.label }}</span>{% if sheet.status %}<span class="mx-sr-only"> · {{ sheet.status_label }}</span>{% endif %}{% if sheet.pending %}<span class="cm-tab-alert" title="Falta a justificativa obrigatória">!</span>{% endif %}{% if sheet.kind == 'roteiro' and ritual.pending %}<span class="cm-tab-count" title="Itens a validar">{{ ritual.pending }}</span>{% endif %}</button>{% endfor %}
 </div>
 
 {# ---------------------------------------------------------------- Painel #}
@@ -81,7 +81,7 @@
             <dl class="cm-facts" id="cmDetailFacts"></dl>
             <form class="cm-note" id="cmNoteForm" autocomplete="off">
                 {% csrf_token %}
-                <label class="cm-field"><span>Justificativa do mês <small>(preenchida pelo supervisor no pré-comitê: fato e número)</small></span>
+                <label class="cm-field"><span>Justificativa do mês <b class="cm-required" id="cmNoteRequired"></b> <small>(pelo supervisor no pré-comitê: fato e número)</small></span>
                     <textarea class="mx-input" id="cmNoteText" rows="5" maxlength="4000" placeholder="Ex.: queda de 12% em bobina mono por parada de 9 dias na extrusora 3; carteira de 180 t para o próximo mês."></textarea>
                 </label>
                 <label class="cm-field"><span>Ação nº <small>(nº na lista de Ações e decisões; obrigatória se "Abaixo")</small></span>
@@ -198,6 +198,6 @@
 {% block scripts %}
 {% if not data_error %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=5"></script>
+<script src="{% static '/js/committee.js' %}?v=7"></script>
 {% endif %}
 {% endblock %}

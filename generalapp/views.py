@@ -190,6 +190,7 @@ def createUser(request):
                     user.is_support_attendant = request.POST.get("is_support_attendant") == "on"
                     user.can_access_internal = request.POST.get("can_access_internal") == "on"
                     user.dashes_ai_daily_limit = _parse_ai_daily_limit(request.POST.get("dashes_ai_daily_limit"))
+                    user.can_edit_committee = request.POST.get("can_edit_committee") == "on"
                     if password:
                         user.set_password(password)
                     user.save()
@@ -230,6 +231,7 @@ def createUser(request):
                         is_support_attendant=request.POST.get("is_support_attendant") == "on",
                         can_access_internal=request.POST.get("can_access_internal") == "on",
                         dashes_ai_daily_limit=_parse_ai_daily_limit(request.POST.get("dashes_ai_daily_limit")),
+                        can_edit_committee=request.POST.get("can_edit_committee") == "on",
                         password=password,
                     )
                     _sync_dashboard_access(

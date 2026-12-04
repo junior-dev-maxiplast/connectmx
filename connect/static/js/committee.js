@@ -487,12 +487,15 @@
 
         // ---- o que não sai de consulta: botão "Preencher" (metas sem fonte e números da Revisão Semanal)
         const manual = data.manual || { goals: {}, weekly: {} };
+        // Metas e dados digitados só para quem tem "Editar metas e dados do comitê" no cadastro (ou é administrador).
+        const canEdit = !!config.can_edit;
         const AVERAGE = new Set(['positivacao', 'perdidos']);
         const UNIT_HINT = { money: 'Valores em R$.', kg: 'Valores em kg (o painel mostra em toneladas).', int: 'Quantidades inteiras.', price: 'Valores em R$/kg.' };
         const locked = (key, index) => !!(manual.goals[key] && manual.goals[key].locked[index]);
         const missingGoal = (key) => !!byKey[key] && SHORT.some((_, index) => !finite(byKey[key].series.goal[index]) && !locked(key, index));
         // Onde se digita a meta de um indicador: a dele; o ticket sai da meta de pedidos e o preço, das de faturamento e peso.
         function goalTarget(row) {
+            if (!canEdit) return null;
             if (row.key === 'ticket') return 'pedidos';
             if (row.key === 'preco') return ['faturamento', 'peso'].find(missingGoal) || null;
             const entry = manual.goals[row.key];
@@ -501,6 +504,7 @@
         const lastNote = (entry) => [...(entry.notes || [])].reverse().find(Boolean) || '';
         const typedBy = (entry, index) => (entry.by && entry.by[index] ? `Digitado por ${entry.by[index]} em ${entry.at[index]}` : '');
         function openGoal(key, focus) {
+            if (!canEdit) return;
             const entry = manual.goals[key];
             const info = byKey[key];
             if (!entry || !info) return;
@@ -519,6 +523,7 @@
             });
         }
         function openWeekly(name) {
+            if (!canEdit) return;
             const entry = manual.weekly[name];
             const current = data.current;
             if (!entry || !current) return;
@@ -635,25 +640,46 @@
         const STATUS_TILES = [
             ['no_alvo', 'No alvo', '--mx-good', 'good'], ['atencao', 'Atenção', '--mx-warn', 'warn'], ['abaixo', 'Abaixo', '--mx-bad', 'bad'], ['sem_meta', 'Sem meta', '--mx-faint', null],
         ];
-        if (!data.running) {
-            STATUS_TILES.forEach(([status, label, accent, tone]) => tile(tiles, {
-                label, value: N0.format(counts[status]), accent, tone: counts[status] ? tone : null,
-                foot: status === 'abaixo' ? `${rows.filter((row) => row.status === 'abaixo' && !row.note.action).length} sem ação vinculada` : status === 'sem_meta' ? 'botão "preencher" na coluna Meta' : 'indicadores no mês',
-                drill: statusDrill(status, label),
-            }));
-        }
         const actions = data.actions || [];
         const actionColumns = [
             { key: 'number', label: 'Nº', type: 'int' }, { key: 'kind', label: 'Tipo' }, { key: 'subject', label: 'Assunto', wrap: true },
             { key: 'responsible', label: 'Responsável' }, { key: 'board', label: 'Diretoria' }, { key: 'deadline', label: 'Prazo', type: 'date' }, { key: 'status', label: 'Status' },
         ];
         const actionRow = (item) => ({ number: item.number, kind: item.kind_label, subject: item.subject, responsible: item.responsible, board: item.board, deadline: item.deadline, status: item.status_label, __tone: item.overdue ? 'bad' : null });
-        tile(tiles, {
-            label: 'Ações em aberto', value: N0.format(data.counters.open), accent: '--mx-chart-1',
-            foot: `${data.counters.overdue} com prazo vencido`, tone: data.counters.overdue ? 'bad' : null,
-            drill: () => listResult('Ações e decisões em aberto', 'Aberto ou em andamento', actionColumns, actions.filter((item) => item.open).map(actionRow)),
-            actions: () => [{ label: 'Abrir Ações e decisões', href: config.actions_url }],
-        });
+        // Justificativa obrigatória só no que está abaixo da meta ("Abaixo" ou "Atenção"); o pé dos cards conta as que faltam.
+        const missingNotes = (status) => rows.filter((row) => row.status === status && row.note_required && !row.note.text).length;
+        function renderStatusTiles() {
+            tiles.replaceChildren();
+            if (!data.running) {
+                STATUS_TILES.forEach(([status, label, accent, tone]) => {
+                    let foot = 'indicadores no mês';
+                    if (status === 'abaixo') foot = `${missingNotes('abaixo')} sem justificativa · ${rows.filter((row) => row.status === 'abaixo' && !row.note.action).length} sem ação vinculada`;
+                    else if (status === 'atencao' && missingNotes('atencao')) foot = `${missingNotes('atencao')} sem a justificativa obrigatória`;
+                    else if (status === 'no_alvo') foot = 'justificativa opcional';
+                    else if (status === 'sem_meta') foot = canEdit ? 'botão "preencher" na coluna Meta' : 'sem meta digitada';
+                    tile(tiles, { label, value: N0.format(counts[status]), accent, tone: counts[status] ? tone : null, foot, drill: statusDrill(status, label) });
+                });
+            }
+            tile(tiles, {
+                label: 'Ações em aberto', value: N0.format(data.counters.open), accent: '--mx-chart-1',
+                foot: `${data.counters.overdue} com prazo vencido`, tone: data.counters.overdue ? 'bad' : null,
+                drill: () => listResult('Ações e decisões em aberto', 'Aberto ou em andamento', actionColumns, actions.filter((item) => item.open).map(actionRow)),
+                actions: () => [{ label: 'Abrir Ações e decisões', href: config.actions_url }],
+            });
+        }
+        renderStatusTiles();
+        // Botão "justificar" na tabela: obrigatório (vermelho) no que está abaixo da meta; discreto e opcional no resto.
+        function noteButton(parent, row) {
+            const required = !!row.note_required;
+            const button = h('button', `cm-note-btn${required ? ' is-required' : ''}`, required ? 'justificar · obrigatória' : '+ justificar', parent);
+            button.type = 'button';
+            button.title = required ? `Justificativa obrigatória: ${row.tab} está abaixo da meta` : `Justificativa opcional${row.status === 'no_alvo' ? ': o que explica o bom resultado' : ''}`;
+            button.addEventListener('click', (event) => {
+                event.stopPropagation();
+                openSheet(row.key);
+                noteText.focus();
+            });
+        }
 
         // ---- Painel: tabela dos 9 indicadores (o clique abre a aba do indicador)
         const table = byId('cmIndicators');
@@ -675,8 +701,7 @@
                 const note = document.createElement('span');
                 note.className = 'cm-note-cell';
                 if (row.note.text) note.textContent = row.note.text;
-                else if (row.status === 'abaixo' || row.status === 'atencao') badge('warn', 'justificar', note);
-                else note.textContent = '—';
+                else noteButton(note, row);
                 let action = '—';
                 if (row.note.action) {
                     action = document.createElement('a');
@@ -787,7 +812,8 @@
             const origin = (detail.goal_origin || [])[month - 1];
             const goalSource = origin === 'manual' ? 'digitada (botão Preencher ou "Metas e dados")' : origin === 'orcamento' ? 'orçamento do ano (Metas de Vendas)'
                 : origin === 'calculada' ? (detail.key === 'ticket' ? 'meta de faturamento ÷ meta de pedidos' : 'meta de faturamento ÷ meta de peso')
-                    : detail.key === 'ticket' ? 'sem meta de pedidos (o ticket sai dela)' : detail.key === 'preco' ? 'sem meta de faturamento ou de peso' : 'não existe no ERP: preencher';
+                    : detail.key === 'ticket' ? 'sem meta de pedidos (o ticket sai dela)' : detail.key === 'preco' ? 'sem meta de faturamento ou de peso'
+                        : canEdit ? 'não existe no ERP: preencher' : 'não existe no ERP (só leitura para você)';
             const goalCard = tile(node, {
                 label: `Meta · ${monthTag}`, value: finite(detail.goal) ? show(detail.unit, detail.goal) : 'sem meta', title: show(detail.unit, detail.goal, true), accent: '--cm-goal',
                 foot: goalSource, actions: detail.manual_goal || detail.key === 'ticket' ? () => [{ label: 'Abrir Metas e dados', href: config.goals_url }] : null,
@@ -885,7 +911,16 @@
             drawFacts();
             noteText.value = detail.note.text || '';
             noteAction.value = detail.note.action || '';
-            setStatus(noteStatus, detail.note.by ? `Última edição: ${detail.note.by}, ${detail.note.at}` : (detail.status === 'abaixo' ? 'Abaixo da meta: justifique e informe o nº da ação.' : ''), detail.note.by ? null : (detail.status === 'abaixo' ? 'warn' : null));
+            const required = !!detail.note_required;
+            const requiredNode = byId('cmNoteRequired');
+            requiredNode.textContent = required ? 'obrigatória' : 'opcional';
+            requiredNode.className = `cm-required${required ? ' is-required' : ''}`;
+            noteText.placeholder = required ? 'Ex.: queda de 12% em bobina mono por parada de 9 dias na extrusora 3; carteira de 180 t para o próximo mês.'
+                : detail.status === 'no_alvo' ? 'Opcional: o que explica o bom resultado. Ex.: alta de 18% puxada por bobina laminada (+R$ 1,5 mi) e 27 clientes a mais que no ano anterior.'
+                    : 'Opcional: um comentário sobre o indicador no mês.';
+            let hint = '';
+            if (required) hint = detail.status === 'abaixo' ? 'Abaixo da meta: a justificativa é obrigatória; informe também o nº da ação.' : 'Em atenção (abaixo da meta, dentro da tolerância): a justificativa é obrigatória.';
+            setStatus(noteStatus, detail.note.by ? `Última edição: ${detail.note.by}, ${detail.note.at}` : hint, detail.note.by ? null : (required ? 'warn' : null));
             byId('cmNewAction').href = `${config.actions_url}?assunto=${encodeURIComponent(`${detail.label} · ${SHORT[month - 1]}/${year}`)}&indicador=${encodeURIComponent(detail.key)}`;
             renderComposition();
         }
@@ -907,6 +942,11 @@
         });
         byId('cmNoteForm').addEventListener('submit', async (event) => {
             event.preventDefault();
+            if (detail.note_required && !noteText.value.trim()) {
+                setStatus(noteStatus, 'A justificativa é obrigatória: o indicador está abaixo da meta. Escreva o fato e o número.', 'bad');
+                noteText.focus();
+                return;
+            }
             const button = byId('cmNoteSave');
             button.disabled = true;
             setStatus(noteStatus, 'Salvando…');
@@ -914,6 +954,10 @@
                 const result = await postJSON(config.note_url, { ano: year, mes: month, indicador: detail.key, texto: noteText.value, acao: noteAction.value.trim() });
                 detail.note = result.note;
                 renderIndicators();
+                renderStatusTiles();
+                const tab = byId(`cmTab-${detail.key}`);
+                const mark = tab && tab.querySelector('.cm-tab-alert');
+                if (mark && detail.note.text) mark.remove();
                 setStatus(noteStatus, `Salvo: ${result.note.by}, ${result.note.at}`, 'good');
             } catch (error) {
                 setStatus(noteStatus, error.message, 'bad');
@@ -1219,13 +1263,13 @@
                         { label: 'Em atraso no ERP', value: moneyFull(current.late_value) }, { label: 'Peso', value: tons(current.late_kg) }, { label: 'Pedidos', value: N0.format(current.late_orders) }], sections: [] }),
                 actions: () => [{ label: 'Ver os pedidos no painel Orçamento', href: '/dashes/orcamento/' }],
             });
-            fillButton(riskCard, riskTyped ? 'Editar valor' : 'Informar valor', () => openWeekly('pedidos_risco'), { className: 'cm-tile-fill' });
+            if (canEdit) fillButton(riskCard, riskTyped ? 'Editar valor' : 'Informar valor', () => openWeekly('pedidos_risco'), { className: 'cm-tile-fill' });
             const opportunityCard = tile(currentNode, {
                 label: 'Oportunidades abertas (ponderado)', value: finite(current.opportunities) ? money(current.opportunities) : 'não informado', title: moneyFull(current.opportunities), accent: '--mx-cat-3',
                 foot: finite(current.opportunities) ? (current.opportunities_note || 'da Revisão Semanal') : 'sem fonte no ERP: preencher com o valor da Revisão Semanal',
                 actions: () => [{ label: 'Ver em Metas e dados', href: config.goals_url || '/dashes/comite/metas/' }],
             });
-            fillButton(opportunityCard, finite(current.opportunities) ? 'Editar valor' : 'Preencher', () => openWeekly('oportunidades'), { className: 'cm-tile-fill' });
+            if (canEdit) fillButton(opportunityCard, finite(current.opportunities) ? 'Editar valor' : 'Preencher', () => openWeekly('oportunidades'), { className: 'cm-tile-fill' });
             tile(currentNode, {
                 label: 'Decisões pedidas à Diretoria', value: N0.format(data.counters.decisions_open), accent: '--mx-cat-4',
                 foot: 'em aberto', drill: () => listResult('Decisões da Diretoria em aberto', 'Tipo "Decisão da Diretoria", ainda não concluídas', actionColumns,
@@ -1465,6 +1509,8 @@
             const sum = values.reduce((acc, value) => acc + value, 0);
             return AVG.has(row.key) ? `média ${showTotal(row.unit, sum / values.length)}` : showTotal(row.unit, sum);
         }
+        const canEdit = !!config.can_edit;
+        if (!canEdit) tolerance.disabled = true;
         const table = h('table', 'mx-table mx-table-compact cm-table cm-goals', null, grid);
         const head = h('tr', null, null, h('thead', null, null, table));
         h('th', null, 'Indicador', head);
@@ -1492,12 +1538,17 @@
                     input.title = `Meta do orçamento (Metas de Vendas): ${show(row.unit, row.budget[index], true)}. Não se digita aqui.`;
                 } else {
                     input.value = plainNumber(value);
+                    if (!canEdit) {
+                        input.readOnly = true;
+                        input.title = 'Só leitura: sem permissão para editar metas e dados do comitê';
+                    }
                 }
                 return input;
             });
             const total = h('td', 'is-num cm-total', null, tr);
             const refresh = () => { total.textContent = totals(row, cells); };
-            const open = cells.filter((input) => !input.disabled);
+            // Só leitura: nem digitar nem colar do Excel muda a grade.
+            const open = canEdit ? cells.filter((input) => !input.disabled) : [];
             open.forEach((input, position) => {
                 input.addEventListener('input', () => { input.classList.add('is-dirty'); refresh(); });
                 // Colar do Excel: valores separados por tabulação preenchem a linha a partir da célula.
@@ -1542,7 +1593,9 @@
                 })])),
             }),
         });
-        byId('cmGoalsSave').addEventListener('click', async () => {
+        const saveButton = byId('cmGoalsSave');
+        if (!saveButton) return;
+        saveButton.addEventListener('click', async () => {
             const wrong = inputs.flatMap(({ open }) => open).find((input) => Number.isNaN(parseTyped(input.value)));
             if (wrong) {
                 setStatus(status, `Valor inválido em ${wrong.getAttribute('aria-label')}.`, 'bad');
