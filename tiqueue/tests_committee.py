@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from . import budget_panel, committee, panels, sales_budget
-from .models import CommitteeAction, CommitteeNote, CommitteeValue, Dashboard, DashboardAccess
+from .models import CommitteeAction, CommitteeMonthClose, CommitteeNote, CommitteeValue, Dashboard, DashboardAccess
 
 User = get_user_model()
 TODAY = datetime.date(2026, 6, 15)
@@ -60,7 +60,12 @@ def fake_facts():
     return facts
 
 
-def fake_goals(year=2026):
+def fake_load(year, today, unit=None):
+    facts = fake_facts()
+    return facts if unit is None else committee.unit_facts(facts, unit)
+
+
+def fake_goals(year=2026, unit=None):
     return {"faturamento": [2000.0] * 12, "peso": [150.0] * 12, "basis": sales_budget.BASIS_GROSS, "sources": {"units": "orcamento", "reps": "pbix"}}
 
 
@@ -221,7 +226,7 @@ class CommitteeFactsTests(NamesMixin, SimpleTestCase):
         self.assertEqual((result["label"], result["previous_label"]), ("Mai/2026", "Mai/2025"))
         self.assertEqual(set(result["indicators"]), set(committee.INDICATOR_BY_KEY))
         revenue = result["indicators"]["faturamento"]
-        self.assertEqual(revenue["total"], {"now": 860.0, "before": 1000.0})
+        self.assertEqual(revenue["total"], {"now": 860.0, "before": 1000.0, "order_now": 0.0, "order_before": 0.0})
         self.assertEqual([dim["key"] for dim in revenue["dims"]], ["f", "r", "u", "c"])
         reps = {row["label"]: row for row in revenue["dims"][1]["rows"]}
         self.assertEqual((reps["Representante Um"]["now"], reps["Representante Um"]["before"], reps["Representante Um"]["delta"]), (440.0, 1000.0, -560.0))
@@ -237,6 +242,16 @@ class CommitteeFactsTests(NamesMixin, SimpleTestCase):
         self.assertEqual([(row["label"], row["now"]) for row in lost["dims"][0]["rows"]], [("Representante Um", 1)])
         buyers = {dim["key"]: dim for dim in result["indicators"]["positivacao"]["dims"]}
         self.assertEqual([row["now"] for row in buyers["f"]["rows"]], [2])
+        # Positivação por cliente: perdidos primeiro, depois os ganhos; ganhos − perdidos = a diferença do mês (2 − 1).
+        self.assertEqual(list(buyers), ["r", "u", "f", "c"])
+        clients = buyers["c"]
+        self.assertEqual(clients["summary"], {"perdido": 1, "ganho": 2, "manteve": 0})
+        self.assertEqual([(row["label"], row["situation"]) for row in clients["rows"]],
+                         [("COOP ALFA", "perdido"), ("BETA LTDA", "ganho"), ("JOAO PRODUTOR", "ganho")])
+        self.assertEqual((clients["rows"][0]["value_now"], clients["rows"][0]["value_before"]), (0.0, 1000.0))
+        self.assertEqual((clients["rows"][1]["value_now"], clients["rows"][1]["root"]), (440.0, "J22222222"))
+        self.assertEqual(result["indicators"]["positivacao"]["total"], {"now": 2, "before": 1})
+        self.assertIsNone(revenue["dims"][0]["summary"])
         price = result["indicators"]["preco"]
         self.assertTrue(price["ratio"])
         self.assertEqual(price["volume"], "kg")
@@ -265,7 +280,7 @@ class CommitteePanelDataTests(NamesMixin, TestCase):
         self.addCleanup(cache.clear)
         self.mocks = {}
         for value in ("load_facts", "erp_goals"):
-            patcher = mock.patch.object(committee, value, side_effect=(lambda year, today: fake_facts()) if value == "load_facts" else fake_goals)
+            patcher = mock.patch.object(committee, value, side_effect=(fake_load) if value == "load_facts" else fake_goals)
             self.mocks[value] = patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -298,7 +313,7 @@ class CommitteePanelDataTests(NamesMixin, TestCase):
 
     def test_tolerance_comes_from_the_typed_value(self):
         # Fevereiro: 900 contra meta 950 (−5,3%) é "Abaixo" com 5% de tolerância e "Atenção" com 10%.
-        self.mocks["erp_goals"].side_effect = lambda year: {**fake_goals(), "faturamento": [950.0] * 12}
+        self.mocks["erp_goals"].side_effect = lambda year, unit=None: {**fake_goals(), "faturamento": [950.0] * 12}
         rows = {row["key"]: row for row in committee.panel_data(2026, 2, TODAY)["rows"]}
         self.assertEqual(rows["faturamento"]["status"], "abaixo")
         CommitteeValue.objects.create(year=0, month=0, key=committee.TOLERANCE_KEY, value="0.10")
@@ -316,7 +331,7 @@ class CommitteePanelDataTests(NamesMixin, TestCase):
         before, board = result["moments"]
         self.assertEqual([block["minutes"] for block in before["blocks"]], [10, 50, 20, 10])
         self.assertEqual((before["minutes"], board["minutes"]), (90, 90))
-        self.assertEqual(before["blocks"][1]["status"]["text"], "4 fora do alvo · 3 sem justificativa")
+        self.assertEqual(before["blocks"][1]["status"]["text"], "4 abaixo da meta · 3 sem a justificativa obrigatória")
         self.assertEqual(before["blocks"][1]["target"], "aba:faturamento")
         self.assertEqual(before["blocks"][2]["status"], {"tone": "bad", "text": '4 indicadores "Abaixo" sem ação'})
         self.assertEqual(board["blocks"][2]["status"]["text"], "Faturamento, Peso, Clientes novos, Preço médio")
@@ -335,8 +350,8 @@ class CommitteeManualDataTests(NamesMixin, TestCase):
         cache.clear()
         self.addCleanup(cache.clear)
         # Orçamento só de janeiro a junho: de julho em diante, faturamento e peso não têm meta de consulta.
-        half = lambda year: {**fake_goals(), "faturamento": [2000.0] * 6 + [None] * 6, "peso": [150.0] * 6 + [None] * 6}  # noqa: E731
-        for name, side_effect in (("load_facts", lambda year, today: fake_facts()), ("erp_goals", half)):
+        half = lambda year, unit=None: {**fake_goals(), "faturamento": [2000.0] * 6 + [None] * 6, "peso": [150.0] * 6 + [None] * 6}  # noqa: E731
+        for name, side_effect in (("load_facts", fake_load), ("erp_goals", half)):
             patcher = mock.patch.object(committee, name, side_effect=side_effect)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -380,6 +395,159 @@ class CommitteeManualDataTests(NamesMixin, TestCase):
 
 
 # ---------------------------------------------------------------------------
+# Filtro de filial (unidade do orçamento)
+# ---------------------------------------------------------------------------
+
+# Serafina (unidade 4 do orçamento): itens com a filial de produção 4. O grupo ALFA (cliente da empresa desde 2025)
+# compra dela em abril; o João, em maio.
+SERAFINA_LINES = [line(4, 12, 100, 10, 120, 96, filial_producao=4), line(5, 10, 300, 25, 250, 200, filial_producao=4)]
+BRANCH_GOALS = {
+    "units": {**{(1, 1, "FILME", month): {"value": Decimal(2000), "kg": Decimal(150)} for month in range(1, 13)},
+              **{(1, 4, "FILME", month): {"value": Decimal(300), "kg": Decimal(30)} for month in range(1, 13)},
+              **{(2, 4, "FILME", month): {"value": Decimal(999), "kg": Decimal(99)} for month in range(1, 13)}},
+    "basis": sales_budget.BASIS_GROSS, "sources": {"units": "orcamento"},
+}
+
+
+def branch_facts():
+    facts = committee.build_facts(LINES + SERAFINA_LINES, CUSTOMERS)
+    facts["start_mk"] = committee.month_key(2024, 1) - committee.LOOKBACK
+    facts["loaded_at"] = "10:00:00"
+    return facts
+
+
+class CommitteeBranchTests(NamesMixin, TestCase):
+    """Filtro de filial: só as notas da unidade do orçamento, contra a meta dela; justificativas, metas digitadas e o
+    fechamento são da empresa toda."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+        for target, name, kwargs in (
+            (committee, "load_facts", {"side_effect": lambda year, today, unit=None: branch_facts() if unit is None else committee.unit_facts(branch_facts(), unit)}),
+            (sales_budget, "year_goals", {"return_value": BRANCH_GOALS}),
+            (committee, "current_month_summary", {"return_value": CURRENT}),
+        ):
+            patcher = mock.patch.object(target, name, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(budget_panel, "invoice_detail", return_value=[])
+        self.invoices = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.admin = User.objects.create_user(username="filial", password="x", userId="filial", email="f@example.com", is_system_admin=True)
+        self.client.force_login(self.admin)
+        session = self.client.session
+        session["dashes_authenticated"] = True
+        session.save()
+
+    def test_branch_is_a_budget_unit_and_unknown_means_the_whole_company(self):
+        self.assertEqual(committee.parse_branch("4"), 4)
+        self.assertEqual(committee.parse_branch(7), 7)
+        for value in ("", None, "6", "99", "x", "-1", "4.0"):
+            self.assertIsNone(committee.parse_branch(value), value)
+        self.assertEqual([name for _code, name in committee.BRANCHES], ["Matriz", "Ráfia", "Big Bag", "Serafina", "Adesivado", "São Paulo"])
+        self.assertEqual(committee.branch_json(4), {"code": 4, "name": "Serafina"})
+        self.assertIsNone(committee.branch_json(None))
+
+    def test_unit_facts_keep_only_the_branch_lines(self):
+        facts = branch_facts()
+        serafina = committee.unit_facts(facts, 4)
+        self.assertEqual({item[4] for item in serafina["lines"]}, {4})
+        may, april = committee.month_key(2026, 5), committee.month_key(2026, 4)
+        values = committee.indicator_values(committee.month_metrics(serafina, may), sales_budget.BASIS_GROSS)
+        self.assertEqual((values["faturamento"], values["peso"], values["positivacao"], values["pedidos"]), (250.0, 25.0, 1, 1))
+        # O total continua com tudo; a Matriz fica sem a Serafina.
+        total = committee.indicator_values(committee.month_metrics(facts, may), sales_budget.BASIS_GROSS)
+        matriz = committee.indicator_values(committee.month_metrics(committee.unit_facts(facts, 1), may), sales_budget.BASIS_GROSS)
+        self.assertEqual((total["faturamento"], matriz["faturamento"]), (1110.0, 860.0))
+        # ALFA compra da Serafina em abril: não é novo (cliente da empresa desde 2025), é reativação na filial.
+        metrics = committee.month_metrics(serafina, april)
+        self.assertEqual((metrics["new"], metrics["react"]), (set(), {"J11111111"}))
+        # O total não muda com a filial calculada à parte (os fatos da empresa ficam como estavam).
+        self.assertEqual(len(facts["lines"]), len(LINES) + len(SERAFINA_LINES) - 2)
+
+    def test_panel_data_of_a_branch_uses_its_budget_and_hides_the_notes(self):
+        CommitteeNote.objects.create(year=2026, month=5, indicator="faturamento", text="Explica o total")
+        CommitteeNote.objects.create(year=2026, month=5, indicator="faturamento", dimension="u", item="4", item_label="Serafina", text="Da unidade")
+        CommitteeValue.objects.create(year=2026, month=5, key="meta.positivacao", value=2)
+        CommitteeValue.objects.create(year=2026, month=5, key="meta.pedidos", value=3)
+        company = {row["key"]: row for row in committee.panel_data(2026, 5, TODAY)["rows"]}
+        self.assertEqual((company["faturamento"]["real"], company["faturamento"]["goal"]), (1110.0, 2300.0))  # empresa 2 fica fora
+        self.assertEqual((company["positivacao"]["goal"], company["faturamento"]["note"]["text"]), (2.0, "Explica o total"))
+        data = committee.panel_data(2026, 5, TODAY, 4)
+        rows = {row["key"]: row for row in data["rows"]}
+        self.assertEqual(data["branch"], {"code": 4, "name": "Serafina"})
+        self.assertEqual((rows["faturamento"]["real"], rows["faturamento"]["goal"], rows["faturamento"]["status"]), (250.0, 300.0, "abaixo"))
+        self.assertEqual(rows["preco"]["goal"], 10.0)  # R$ 300 ÷ 30 kg
+        self.assertEqual(rows["faturamento"]["series"]["real"][3], 120.0)  # abril
+        # Metas digitadas, justificativas e a obrigação de justificar são do total da empresa.
+        self.assertIsNone(rows["positivacao"]["goal"])
+        self.assertIsNone(rows["ticket"]["goal"])
+        self.assertEqual(rows["positivacao"]["status"], "sem_meta")
+        self.assertEqual(rows["faturamento"]["note"]["text"], "")
+        self.assertFalse(any(row["note_required"] for row in data["rows"]))
+        self.assertEqual(data["group_notes"], [])
+        json.dumps(data)
+
+    def test_closed_month_keeps_each_branch_snapshot(self):
+        CommitteeMonthClose.objects.create(year=2026, month=5, snapshot={
+            "rows": {"faturamento": {"real": 9999.0, "goal": 1.0, "previous": None, "status": "no_alvo"}},
+            "units": {"4": {"rows": {"faturamento": {"real": 111.0, "goal": 222.0, "previous": 5.0, "status": "abaixo"}}}}})
+        revenue = next(row for row in committee.panel_data(2026, 5, TODAY, 4)["rows"] if row["key"] == "faturamento")
+        self.assertEqual((revenue["real"], revenue["goal"], revenue["previous"], revenue["status"]), (111.0, 222.0, 5.0, "abaixo"))
+        # Sem a foto da filial (fechamento de antes do filtro), a filial mostra o ERP.
+        matriz = next(row for row in committee.panel_data(2026, 5, TODAY, 1)["rows"] if row["key"] == "faturamento")
+        self.assertEqual(matriz["real"], 860.0)
+        self.assertEqual(committee.close_rows(None, 4), {})
+
+    def test_pages_filter_by_branch(self):
+        panel = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5&filial=4")
+        self.assertEqual(panel.status_code, 200)
+        self.assertContains(panel, 'class="cm-branch-tag" data-branch="4"')
+        self.assertContains(panel, "<strong>Filial Serafina</strong>")
+        for code, _name in committee.BRANCHES:
+            self.assertContains(panel, f'data-branch="{code}"')
+        self.assertContains(panel, 'data-branch="todas"')
+        self.assertContains(panel, 'data-help="filial"')
+        self.assertContains(panel, "<h4>Filtro de filial</h4>", html=False)
+        self.assertNotContains(panel, 'id="cmCloseMonth"')  # o fechamento é do total
+        config = panel.context["page_config"]
+        self.assertEqual((config["branch"], config["can_edit"]), ({"code": 4, "name": "Serafina"}, False))
+        self.assertEqual(panel.context["data"]["rows"][0]["real"], 250.0)
+        # Mês, ano e as telas com o filtro mantêm a filial; Ações, Metas e Ata são da empresa toda.
+        self.assertTrue(all(chip["url"].endswith("&filial=4") for chip in panel.context["month_chips"]))
+        self.assertContains(panel, "?ano=2026&amp;filial=4")
+        nav = {item["key"]: item["url"] for item in panel.context["nav"]}
+        self.assertTrue(nav["top"].endswith("&filial=4"))
+        self.assertNotIn("filial", nav["minutes"] + nav["goals"] + nav["actions"])
+        chips = {chip["label"]: chip for chip in panel.context["branch_chips"]}
+        self.assertTrue(chips["Serafina"]["active"])
+        self.assertEqual(chips["Todas"]["url"], reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        # O fechamento olha a empresa: em maio faltam as justificativas obrigatórias do total.
+        self.assertFalse(panel.context["close"]["can_close"])
+        # Filial desconhecida: a empresa toda.
+        whole = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5&filial=99")
+        self.assertIsNone(whole.context["branch"])
+        self.assertEqual(whole.context["data"]["rows"][0]["real"], 1110.0)
+        self.assertNotContains(whole, "cm-branch-tag")
+        self.assertTrue(whole.context["page_config"]["can_edit"])
+        # Expandir dados com as notas fiscais da filial, e "O que explica o mês" sem a divisão por unidade.
+        detail = self.client.get(reverse("dashesCommitteeDetail") + "?indicador=faturamento&ano=2026&mes=5&filial=4")
+        self.assertEqual(detail.status_code, 200)
+        self.assertTrue(detail.json()["title"].endswith(" · filial Serafina"), detail.json()["title"])
+        self.assertEqual(self.invoices.call_args.args[2], [4])
+        composition = self.client.get(reverse("dashesCommitteeDetail") + "?composicao=1&ano=2026&mes=5&filial=4").json()
+        self.assertNotIn("u", [dim["key"] for dim in composition["indicators"]["faturamento"]["dims"]])
+        self.assertEqual(composition["indicators"]["faturamento"]["total"]["now"], 250.0)
+        # Top 100 da filial.
+        top = self.client.get(reverse("dashesCommitteeTopCustomers") + "?ano=2026&mes=5&filial=4")
+        self.assertContains(top, "na filial Serafina")
+        self.assertEqual([row["name"] for row in top.context["top_payload"]], ["JOAO PRODUTOR", "COOP ALFA"])
+        self.assertEqual(top.context["page_config"]["branch"], {"code": 4, "name": "Serafina"})
+
+
+# ---------------------------------------------------------------------------
 # Telas
 # ---------------------------------------------------------------------------
 
@@ -397,7 +565,7 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.addCleanup(cache.clear)
         self.patches = {}
         for name, kwargs in (
-            ("load_facts", {"side_effect": lambda year, today: fake_facts()}),
+            ("load_facts", {"side_effect": fake_load}),
             ("erp_goals", {"side_effect": fake_goals}),
             ("current_month_summary", {"return_value": CURRENT}),
         ):
@@ -439,6 +607,22 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.assertEqual((payload["year"], payload["month"]), (2026, 5))
         self.assertEqual(len(payload["rows"]), 9)
         self.assertEqual(response.context["tolerance_label"], "5%")
+        # Rodapé "Como os números são calculados", por assunto, com a tolerância e a base do faturamento da tela.
+        self.assertContains(response, 'id="cmCalcNotes"')
+        for title in ("De onde vêm os números", "Clientes", "Status, acumulado e comparações", "Metas", "Mês corrente",
+                      "O que explica o mês (aba de cada indicador)", "Fechamento do mês", "Evolução dos indicadores (gráfico de linhas do Painel)",
+                      "Gráfico e Top 100"):
+            self.assertContains(response, f"<h4>{title}</h4>", html=False)
+        self.assertContains(response, "inclusive, hoje 5%")
+        # Gráfico de linhas "Evolução dos indicadores": logo abaixo dos cards de status, antes da tabela dos 9 indicadores,
+        # com o "?"; as linhas saem das séries de cada indicador (real, 2 anos antes e meta, mês a mês).
+        html = response.content.decode()
+        self.assertLess(html.index('id="cmStatusTiles"'), html.index('id="cmTrend"'))
+        self.assertLess(html.index('id="cmTrend"'), html.index('id="cmIndicators"'))
+        self.assertContains(response, 'data-help="trend"')
+        for row in payload["rows"]:
+            self.assertEqual(set(row["series"]), {"real", "previous", "previous2", "goal"})
+            self.assertTrue(all(len(values) == 12 for values in row["series"].values()))
 
     def test_panel_has_the_spreadsheet_tabs(self):
         response = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
@@ -605,6 +789,10 @@ class CommitteePagesTests(NamesMixin, TestCase):
         url = reverse("dashesCommitteeMinutes")
         response = self.client.get(f"{url}?ano=2026&mes=5&data=2026-06-10")
         self.assertEqual(response.status_code, 200)
+        # "?" com a conta nas colunas calculadas da ata; o status usa a tolerância da tela.
+        for key in ("real_mes", "meta_mes", "rm", "real_acum", "rm_acum", "status"):
+            self.assertContains(response, f'data-help="{key}"', count=1)
+        self.assertEqual(response.context["page_config"]["tolerance"], 0.05)
         minutes = response.context["minutes"]
         self.assertEqual(minutes["meeting"], meeting)
         self.assertEqual([item["number"] for item in minutes["decided"]], [2])
@@ -616,7 +804,9 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.assertEqual(deviation["real"], "R$ 860")
         self.assertEqual(len(minutes["rows"]), 9)
         self.assertEqual(len(minutes["current"]), 3)  # mês corrente: projeção, pedidos em risco e oportunidades
-        for text in ("Ata do comitê", "Reunião de 10/06/2026", "1. Resultado do mês", "2. Desvios e planos", "3. Decisões e ações desta reunião",
+        self.assertEqual([row["key"] for row in minutes["missing_notes"]], ["peso", "preco"])  # faturamento já foi justificado
+        for text in ("Ata do comitê", "Reunião de 10/06/2026", "1. Resultado do mês", "2. Desvios, planos e destaques", "3. Decisões e ações desta reunião",
+                     "Falta a justificativa obrigatória (abaixo da meta): Peso (t), Preço médio (R$/kg)",
                      "4. Pendências de comitês anteriores", "Decidir reajuste", "Imprimir ou salvar PDF"):
             self.assertContains(response, text)
         self.assertContains(response, f'href="{url}?ano=2026&amp;mes=6&amp;data=2026-06-10"', html=False)  # o mês mantém a reunião
@@ -630,6 +820,218 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.assertContains(self.client.get(f"{url}?ano=2026&mes=5&data=2026-06-10"), "Ana, Rui e Diretoria")
         self.patches["load_facts"].side_effect = RuntimeError("ORA-12541")
         self.assertContains(self.client.get(f"{url}?ano=2026&mes=5"), "Não foi possível montar a ata.")
+
+    def test_justification_required_only_below_goal(self):
+        # Maio: faturamento, peso e preço "Abaixo"; positivação no alvo (2 contra a meta de 2); novos sem meta.
+        CommitteeValue.objects.create(year=2026, month=5, key="meta.positivacao", value=2)
+        response = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        rows = {row["key"]: row for row in response.context["panel_payload"]["rows"]}
+        self.assertEqual((rows["faturamento"]["note_required"], rows["positivacao"]["note_required"], rows["novos"]["note_required"]), (True, False, False))
+        sheets = {sheet["key"]: sheet for sheet in response.context["sheets"]}
+        self.assertTrue(sheets["faturamento"]["pending"])
+        self.assertFalse(sheets["positivacao"]["pending"])
+        self.assertContains(response, 'title="Falta a justificativa obrigatória">!</span>', count=3, html=False)
+        # Abaixo da meta: não grava vazia.
+        refused = self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "faturamento", "texto": "  ", "acao": ""})
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("A justificativa é obrigatória", refused.json()["error"])
+        self.assertFalse(CommitteeNote.objects.filter(indicator="faturamento").exists())
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "faturamento", "texto": "Férias coletivas"}).status_code, 200)
+        # No alvo ou sem meta: opcional (com texto ou vazia).
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "positivacao", "texto": "Campanha de reativação"}).status_code, 200)
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "positivacao", "texto": ""}).status_code, 200)
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "novos", "texto": ""}).status_code, 200)
+        self.assertFalse(self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5").context["sheets"][1]["pending"])
+        # Sem o ERP não há status: a tela cobra, o servidor não bloqueia.
+        self.patches["load_facts"].side_effect = RuntimeError("ORA-12541")
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "peso", "texto": ""}).status_code, 200)
+
+    def test_goals_and_data_need_the_edit_permission(self):
+        user = User.objects.create_user(username="super5", password="x", userId="super5", email="s5@example.com")
+        DashboardAccess.objects.create(user=user, dashboard=Dashboard.objects.get(slug="commercial-committee"))
+        self.login(user)
+        payload = {"ano": 2026, "metas": {"positivacao": {"5": "180"}}, "oportunidades": {"6": "1000"}, "tolerancia": "10"}
+        refused = self.post("dashesCommitteeGoalsSave", payload)
+        self.assertEqual(refused.status_code, 403)
+        self.assertIn("Editar metas e dados do comitê", refused.json()["error"])
+        self.assertFalse(CommitteeValue.objects.exists())
+        panel = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        self.assertFalse(panel.context["page_config"]["can_edit"])
+        goals = self.client.get(reverse("dashesCommitteeGoals") + "?ano=2026")
+        self.assertFalse(goals.context["page_config"]["can_edit"])
+        self.assertContains(goals, "Somente leitura.")
+        self.assertNotContains(goals, 'id="cmGoalsSave"')
+        # Justificativas continuam liberadas para quem acessa o comitê.
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "novos", "texto": "Sem campanha no mês"}).status_code, 200)
+        user.can_edit_committee = True
+        user.save(update_fields=["can_edit_committee"])
+        self.assertEqual(self.post("dashesCommitteeGoalsSave", payload).status_code, 200)
+        self.assertEqual(CommitteeValue.objects.filter(key="meta.positivacao").count(), 1)
+        self.assertTrue(self.client.get(reverse("dashesCommitteeGoals") + "?ano=2026").context["page_config"]["can_edit"])
+        self.login(self.admin)  # administrador sempre pode
+        self.assertTrue(self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5").context["page_config"]["can_edit"])
+
+    def test_justification_and_action_saved_together(self):
+        plan = {"tipo": "plano", "descricao": "Revisar a carteira de bobina mono", "responsavel": "Ana", "diretoria": "comercial",
+                "prazo": "2026-06-30", "status": "aberto", "resultado": ""}
+        saved = self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "peso", "texto": "Parada da extrusora 3", "plano": plan}).json()
+        self.assertEqual((saved["note"]["action"], saved["action"]["number"], saved["action"]["status"]), (1, 1, "aberto"))
+        action = CommitteeAction.objects.get(number=1)
+        self.assertEqual((action.subject, action.origin, action.indicator, action.responsible, action.created_by), ("Peso · Mai/2026", "indicador", "peso", "Ana", self.admin))
+        self.assertEqual(CommitteeNote.objects.get(indicator="peso", dimension="").action_number, 1)
+        # Salvar de novo atualiza a mesma ação (sem número para digitar e sem duplicar).
+        done = {**plan, "status": "concluido", "resultado": "Carteira revisada", "assunto": action.subject, "data_comite": action.committee_date.isoformat(), "origem": action.origin}
+        again = self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "peso", "texto": "Parada da extrusora 3 (9 dias)", "plano": done}).json()
+        self.assertEqual((again["action"]["number"], again["action"]["status"]), (1, "concluido"))
+        self.assertEqual(CommitteeAction.objects.count(), 1)
+        self.assertIsNotNone(CommitteeAction.objects.get(number=1).completed_at)
+        # Sem o plano, a justificativa continua ligada à ação.
+        self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "peso", "texto": "Parada da extrusora 3 e falta de resina"})
+        self.assertEqual(CommitteeNote.objects.get(indicator="peso", dimension="").action_number, 1)
+        refused = self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "faturamento", "texto": "x", "plano": {**plan, "responsavel": ""}})
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("Informe o responsável.", refused.json()["error"])
+        self.assertEqual(self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, "indicador": "faturamento", "texto": "x", "plano": "1"}).status_code, 400)
+        page = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        self.assertNotContains(page, 'id="cmNoteAction"')  # o nº da ação não é mais digitado
+        self.assertContains(page, 'id="cmNotePlan"')
+        self.assertEqual([item["value"] for item in page.context["page_config"]["kinds"]], ["plano", "decisao"])
+        linked = next(item for item in page.context["panel_payload"]["actions"] if item["number"] == 1)
+        self.assertEqual((linked["board_key"], linked["result"]), ("comercial", "Carteira revisada"))
+
+    def test_justification_and_action_per_grouping(self):
+        plan = {"tipo": "plano", "descricao": "Visitar os 3 maiores clientes", "responsavel": "Rui", "diretoria": "comercial", "prazo": "2026-06-20", "status": "aberto"}
+        payload = {"ano": 2026, "mes": 5, "indicador": "faturamento", "dimensao": "r", "item": "10048", "item_label": "Representante Um"}
+        # No agrupamento a justificativa é opcional: só a ação já basta.
+        saved = self.post("dashesCommitteeNoteSave", {**payload, "texto": "", "plano": plan}).json()
+        self.assertEqual(saved["note"]["dimension"], "r")
+        self.assertEqual(CommitteeAction.objects.get(number=saved["action"]["number"]).subject, "Faturamento · Representante Um · Mai/2026")
+        self.post("dashesCommitteeNoteSave", {**payload, "texto": "Férias do representante"})
+        note = CommitteeNote.objects.get(indicator="faturamento", dimension="r", item="10048")
+        self.assertEqual((note.text, note.item_label, note.action_number), ("Férias do representante", "Representante Um", saved["action"]["number"]))
+        self.assertFalse(CommitteeNote.objects.filter(indicator="faturamento", dimension="").exists())  # o indicador continua sem justificativa
+        for wrong in ({**payload, "dimensao": "x"}, {**payload, "item": ""}, {**payload, "indicador": "ata"}):
+            self.assertEqual(self.post("dashesCommitteeNoteSave", {**wrong, "texto": "y"}).status_code, 400)
+        data = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5").context["panel_payload"]
+        self.assertEqual([(item["indicator"], item["dimension"], item["item"], item["text"]) for item in data["group_notes"]],
+                         [("faturamento", "r", "10048", "Férias do representante")])
+        self.assertTrue(next(row for row in data["rows"] if row["key"] == "faturamento")["note_required"])  # o indicador ainda pede a sua
+        composition = self.client.get(reverse("dashesCommitteeDetail") + "?composicao=1&ano=2026&mes=5").json()
+        reps = next(dim for dim in composition["indicators"]["faturamento"]["dims"] if dim["key"] == "r")
+        self.assertIn("10048", [row["key"] for row in reps["rows"]])
+        minutes = self.client.get(reverse("dashesCommitteeMinutes") + "?ano=2026&mes=5&data=2026-06-10")
+        self.assertContains(minutes, "Por agrupamento: o que explica o mês")
+        self.assertContains(minutes, "Faturamento (R$) · Representante: Representante Um")
+        self.assertContains(minutes, "Visitar os 3 maiores clientes")
+
+    # ---- Fechar o mês
+    def close(self, year=2026, month=5, **extra):
+        return self.post("dashesCommitteeMonthClose", {"ano": year, "mes": month, "confirmado": True, **extra})
+
+    def justify_and_close(self, year=2026, month=5):
+        refused = self.close(year, month)
+        self.assertEqual(refused.status_code, 400)
+        for item in refused.json()["missing"]:
+            CommitteeNote.objects.create(year=year, month=month, indicator=item["key"], text=f"Fato e número de {item['tab']}")
+        response = self.close(year, month)
+        self.assertEqual(response.status_code, 200, response.content)
+        return response
+
+    def test_close_month_needs_permission_confirmation_and_the_notes(self):
+        user = User.objects.create_user(username="super6", password="x", userId="super6", email="s6@example.com")
+        DashboardAccess.objects.create(user=user, dashboard=Dashboard.objects.get(slug="commercial-committee"))
+        self.login(user)
+        refused = self.close()
+        self.assertEqual(refused.status_code, 403)
+        self.assertIn("fechar o mês", refused.json()["error"])
+        self.assertNotContains(self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5"), 'id="cmCloseMonth"')
+        self.login(self.admin)
+        self.assertEqual(self.post("dashesCommitteeMonthClose", {"ano": 2026, "mes": 5}).status_code, 400)  # sem a confirmação
+        today = datetime.date.today()
+        running = self.close(today.year, today.month)
+        self.assertEqual(running.status_code, 400)
+        self.assertIn("ainda não terminou", running.json()["error"])
+        # Maio: faturamento, peso e preço "Abaixo" sem justificativa: não fecha.
+        missing = self.close()
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual([item["key"] for item in missing.json()["missing"]], ["faturamento", "peso", "preco"])
+        self.assertIn("Falta a justificativa obrigatória em Faturamento, Peso, Preço médio", missing.json()["error"])
+        panel = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        self.assertContains(panel, 'id="cmCloseMonth"')
+        close = panel.context["page_config"]["close"]
+        self.assertEqual((close["can_close"], close["allowed"], close["closed"], len(close["missing"])), (False, True, None, 3))
+        self.assertFalse(CommitteeMonthClose.objects.exists())
+        response = self.justify_and_close()
+        closed = response.json()["closed"]
+        self.assertEqual((closed["label"], closed["by"], closed["data_at"]), ("maio de 2026", "comite", "10:00:00"))
+        item = CommitteeMonthClose.objects.get()
+        self.assertEqual((item.year, item.month, item.closed_by), (2026, 5, self.admin))
+        self.assertEqual(sorted(item.snapshot["rows"]), sorted(committee.INDICATOR_KEYS))
+        self.assertEqual((item.snapshot["rows"]["faturamento"]["real"], item.snapshot["rows"]["faturamento"]["status"]), (860.0, "abaixo"))
+        # A foto de cada filial vai junto (as notas simuladas são todas da Matriz).
+        self.assertEqual(sorted(item.snapshot["units"]), sorted(str(code) for code, _name in committee.BRANCHES))
+        self.assertEqual(item.snapshot["units"]["1"]["rows"]["faturamento"]["real"], 860.0)
+        self.assertEqual(item.snapshot["units"]["4"]["rows"]["faturamento"]["real"], 0.0)
+        again = self.close()
+        self.assertEqual(again.status_code, 409)
+        self.assertIn("está fechado desde", again.json()["error"])
+        self.assertEqual(CommitteeMonthClose.objects.count(), 1)
+
+    def test_closed_month_does_not_change_anymore(self):
+        CommitteeAction.objects.create(number=1, committee_date=TODAY, subject="Peso", description="Revisar", responsible="Ana", deadline=TODAY)
+        self.justify_and_close()
+        # Justificativas (do indicador, do agrupamento e da ata) e a ação pelo painel: recusadas.
+        for payload in ({"indicador": "peso", "texto": "Outra"}, {"indicador": "novos", "texto": "Nova"},
+                        {"indicador": "faturamento", "dimensao": "r", "item": "10048", "item_label": "Representante Um", "texto": "x"},
+                        {"indicador": "ata", "texto": "Participantes"},
+                        {"indicador": "peso", "texto": "Outra", "plano": {"descricao": "Rever", "responsavel": "Ana", "prazo": "2026-12-30"}}):
+            response = self.post("dashesCommitteeNoteSave", {"ano": 2026, "mes": 5, **payload})
+            self.assertEqual(response.status_code, 409, payload)
+            self.assertIn("não aceita mais alterações", response.json()["error"])
+        self.assertEqual(CommitteeNote.objects.filter(indicator="peso").get().text, "Fato e número de Peso")
+        self.assertEqual(CommitteeAction.objects.count(), 1)
+        # As ações seguem o próprio ciclo em Ações e decisões.
+        self.assertEqual(self.action(numero=1, status="andamento").status_code, 200)
+        # Metas e números digitados: maio não muda; os outros meses, sim; reenviar o mesmo valor de maio é ignorado.
+        refused = self.post("dashesCommitteeGoalsSave", {"ano": 2026, "metas": {"novos": {"5": "3", "6": "4"}}})
+        self.assertEqual(refused.status_code, 409)
+        self.assertIn("Maio de 2026 está fechado", refused.json()["error"])
+        self.assertFalse(CommitteeValue.objects.exists())
+        saved = self.post("dashesCommitteeGoalsSave", {"ano": 2026, "metas": {"novos": {"5": "", "6": "4"}}, "notas": {"novos": "pré-comitê"}})
+        self.assertEqual((saved.status_code, saved.json()["changed"]), (200, 1))
+        self.assertEqual(list(CommitteeValue.objects.values_list("month", flat=True)), [6])
+        # O ERP, o orçamento e a tolerância mudam depois: maio fica como foi fechado; junho segue o ERP.
+        late = committee.build_facts(LINES + [line(5, 10, 300, 100, 5000, 4000), line(6, 11, 300, 10, 100, 80)], CUSTOMERS)
+        late.update(start_mk=committee.month_key(2024, 1) - committee.LOOKBACK, loaded_at="11:00:00")
+        self.patches["load_facts"].side_effect = lambda year, today, unit=None: late if unit is None else committee.unit_facts(late, unit)
+        self.patches["erp_goals"].side_effect = lambda year=2026, unit=None: {**fake_goals(), "faturamento": [3000.0] * 12}
+        CommitteeValue.objects.create(year=0, month=0, key=committee.TOLERANCE_KEY, value=Decimal("0.9"))
+        data = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5&formato=json").json()
+        revenue = next(row for row in data["rows"] if row["key"] == "faturamento")
+        self.assertEqual((revenue["real"], revenue["goal"], revenue["status"]), (860.0, 2000.0, "abaixo"))
+        self.assertEqual((revenue["series"]["real"][4], revenue["series"]["goal"][4]), (860.0, 2000.0))
+        self.assertEqual((revenue["series"]["real"][5], revenue["series"]["goal"][5]), (100.0, 3000.0))
+        self.assertEqual(data["closed"]["label"], "maio de 2026")
+        self.assertEqual(data["closed_months"], [5])
+        june = next(row for row in self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=6&formato=json").json()["rows"] if row["key"] == "faturamento")
+        self.assertEqual(june["acc_real"], 1000 + 500 + 300 + 900 + 660 + 860 + 100)  # o acumulado usa maio como foi fechado
+        # Telas: aviso, cadeado no mês, sem o botão e a ata só leitura.
+        panel = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
+        self.assertContains(panel, "Maio de 2026 está fechado")
+        self.assertContains(panel, "Mês fechado")
+        self.assertNotContains(panel, 'id="cmCloseMonth"')
+        self.assertTrue(next(chip for chip in panel.context["month_chips"] if chip["number"] == 5)["closed"])
+        closing = panel.context["ritual"]["moments"][1]["blocks"][-1]["status"]
+        self.assertEqual(closing["tone"], "good")
+        self.assertTrue(closing["text"].startswith("mês fechado em "))
+        minutes = self.client.get(reverse("dashesCommitteeMinutes") + "?ano=2026&mes=5&data=2026-06-10")
+        self.assertContains(minutes, "Mês fechado em")
+        self.assertNotContains(minutes, 'id="cmMinutesForm"')
+        self.assertNotContains(minutes, 'id="cmCloseMonth"')
+        goals = self.client.get(reverse("dashesCommitteeGoals") + "?ano=2026")
+        self.assertEqual([item["month"] for item in goals.context["page_config"]["closed"]], [5])
+        open_month = self.client.get(reverse("dashesCommitteeMinutes") + "?ano=2026&mes=4&data=2026-06-10")
+        self.assertContains(open_month, 'id="cmMinutesForm"')
 
     def test_roteiro_closes_with_the_minutes(self):
         response = self.client.get(reverse("dashesCommitteePanel") + "?ano=2026&mes=5")
@@ -672,3 +1074,140 @@ class CommitteePagesTests(NamesMixin, TestCase):
         self.assertEqual(self.post("dashesCommitteeGoalsSave", {"ano": 2026, "metas": {"novos": ["-3"]}}).status_code, 400)
         self.assertEqual(self.post("dashesCommitteeGoalsSave", {"ano": 2026, "tolerancia": "150"}).status_code, 400)
         self.assertEqual(self.post("dashesCommitteeGoalsSave", {"ano": "x"}).status_code, 400)
+
+
+# O pedido das notas (valor e peso originais, já rateados pela consulta): maio tem um pedido faturado acima do
+# pedido (420 contra 400) e um com saldo cancelado (440 contra 500); a nota de janeiro bate com o pedido; as aparas
+# (fora do recorte) não contam.
+ORDER_LINES = [
+    line(1, 1, 100, 100, 1000, 800, pedido_bruto=1000, pedido_sem_impostos=800, pedido_peso=100),
+    line(1, 2, 101, 50, 500, 400),
+    line(1, 3, 300, 20, 300, 240, representante=10071),
+    line(2, 4, 100, 80, 900, 720),
+    line(3, 5, 200, 60, 660, 528),
+    line(5, 6, 300, 30, 420, 336, representante=10071, pedido_bruto=400, pedido_sem_impostos=320, pedido_peso=28),
+    line(5, 7, 200, 40, 440, 352, pedido_bruto=500, pedido_sem_impostos=400, pedido_peso=50),
+    line(5, 8, 200, 500, 100, 90, familia="APARAS LISAS FLEXIVEIS", pedido_bruto=999, pedido_sem_impostos=999, pedido_peso=999),
+]
+
+
+def order_facts(lines=ORDER_LINES):
+    facts = committee.build_facts(lines, CUSTOMERS)
+    facts["start_mk"] = committee.month_key(2024, 1) - committee.LOOKBACK
+    facts["loaded_at"] = "10:00:00"
+    return facts
+
+
+class CommitteeOrderValueTests(NamesMixin, TestCase):
+    """O valor e o peso do pedido ao lado do faturamento e do peso: no mês da nota, no mesmo recorte, com o filtro de
+    filial, nas tabelas, no "Expandir dados", na composição, no top 100 e na foto do fechamento."""
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.facts = order_facts()
+        patcher = mock.patch.object(committee, "load_facts", side_effect=lambda year, today, unit=None: self.facts if unit is None else committee.unit_facts(self.facts, unit))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(committee, "erp_goals", side_effect=fake_goals)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_order_follows_the_invoice_month_and_the_scope(self):
+        may = committee.month_metrics(self.facts, committee.month_key(2026, 5))
+        self.assertEqual((may["n"], may["pn"], may["pt"], may["k"], may["pk"]), (860.0, 900.0, 720.0, 70.0, 78.0))
+        self.assertEqual(committee.indicator_values(may, sales_budget.BASIS_GROSS)["pedido_valor"], 900.0)
+        self.assertEqual(committee.indicator_values(may, sales_budget.BASIS_NET)["pedido_valor"], 720.0)
+        self.assertEqual(committee.indicator_values(may, sales_budget.BASIS_GROSS)["pedido_peso"], 78.0)
+        # Na filial, só as notas dela (todas da unidade 1 aqui) e nada nas outras.
+        self.assertEqual(committee.month_metrics(committee.unit_facts(self.facts, 1), committee.month_key(2026, 5))["pn"], 900.0)
+        self.assertEqual(committee.month_metrics(committee.unit_facts(self.facts, 2), committee.month_key(2026, 5))["pn"], 0.0)
+
+    def test_panel_rows_bring_the_order_next_to_revenue_and_weight(self):
+        data = committee.panel_data(2026, 5, TODAY)
+        rows = {row["key"]: row for row in data["rows"]}
+        revenue, weight = rows["faturamento"]["order"], rows["peso"]["order"]
+        self.assertEqual((revenue["real"], revenue["acc_real"], revenue["previous"]), (900.0, 1900.0, 0.0))  # maio/2025 sem nota
+        self.assertEqual((weight["real"], weight["acc_real"]), (78.0, 178.0))
+        self.assertEqual(revenue["series"]["real"][:6], [1000.0, 0.0, 0.0, 0.0, 900.0, 0.0])
+        self.assertEqual(len(revenue["series"]["previous2"]), 12)
+        self.assertTrue(all(rows[key]["order"] is None for key in committee.INDICATOR_KEYS if key not in ("faturamento", "peso")))
+        json.dumps(data)
+
+    def test_closed_month_keeps_the_order_of_the_snapshot(self):
+        data = committee.panel_data(2026, 5, TODAY)
+        snapshot = committee.close_snapshot(data)
+        self.assertEqual(snapshot["rows"]["faturamento"]["order"], {"real": 900.0, "previous": 0.0, "acc_real": 1900.0, "acc_previous": 0.0})
+        self.assertNotIn("order", snapshot["rows"]["positivacao"])
+        CommitteeMonthClose.objects.create(year=2026, month=5, snapshot=snapshot)
+        # Depois do fechamento o ERP muda (o saldo do pedido 7 é reaberto e o rateio cai): o mês fechado não muda.
+        changed = [dict(row) for row in ORDER_LINES]
+        changed[6].update(pedido_bruto=440, pedido_sem_impostos=352, pedido_peso=40)
+        self.facts = order_facts(changed)
+        rows = {row["key"]: row for row in committee.panel_data(2026, 5, TODAY)["rows"]}
+        self.assertEqual((rows["faturamento"]["order"]["real"], rows["peso"]["order"]["real"]), (900.0, 78.0))
+        self.assertEqual(rows["faturamento"]["order"]["series"]["real"][4], 900.0)
+
+    def test_old_snapshot_without_the_order_uses_the_erp(self):
+        data = committee.panel_data(2026, 5, TODAY)
+        snapshot = committee.close_snapshot(data)
+        for row in snapshot["rows"].values():
+            row.pop("order", None)
+        CommitteeMonthClose.objects.create(year=2026, month=5, snapshot=snapshot)
+        rows = {row["key"]: row for row in committee.panel_data(2026, 5, TODAY)["rows"]}
+        self.assertEqual((rows["faturamento"]["real"], rows["faturamento"]["order"]["real"]), (860.0, 900.0))
+
+    def test_drill_composition_and_top_bring_the_order(self):
+        result = committee.drill(self.facts, "faturamento", 2026, [5], sales_budget.BASIS_GROSS, lambda code: f"/c/{code}/")
+        summary = {item["label"]: item["value"] for item in result["summary"]}
+        self.assertEqual((summary["Faturamento"], summary["Valor do pedido"], summary["Peso do pedido"]), ("R$ 860,00", "R$ 900,00", "78 kg"))
+        sections = {section["key"]: section for section in result["sections"]}
+        self.assertEqual([(row["value"], row["order_value"], row["order_kg"]) for row in sections["u"]["rows"]], [(860.0, 900.0, 78.0)])
+        self.assertIn("order_value", [column["key"] for column in sections["clientes"]["columns"]])
+        customers = {row["customer"]: row for row in sections["clientes"]["rows"]}
+        self.assertEqual((customers["BETA LTDA"]["order_value"], customers["JOAO PRODUTOR"]["order_kg"]), (500.0, 28.0))
+        orders = {row["order"]: row for row in committee.drill(self.facts, "pedidos", 2026, [5], sales_budget.BASIS_GROSS)["sections"][0]["rows"]}
+        self.assertEqual((orders["7"]["value"], orders["7"]["order_value"]), (440.0, 500.0))
+        net = committee.drill(self.facts, "peso", 2026, [5], sales_budget.BASIS_NET)
+        self.assertEqual({item["label"]: item["value"] for item in net["summary"]}["Valor do pedido"], "R$ 720,00")
+        buyers = committee.drill(self.facts, "positivacao", 2026, [5], sales_budget.BASIS_GROSS)
+        self.assertEqual(sorted(row["order_value"] for row in buyers["sections"][0]["rows"]), [400.0, 500.0])
+        composition = committee.composition(self.facts, 2026, 5, sales_budget.BASIS_GROSS)
+        revenue = composition["indicators"]["faturamento"]
+        self.assertEqual((revenue["total"]["order_now"], revenue["order"]), (900.0, True))
+        self.assertEqual(revenue["dims"][0]["rows"][0]["order_now"], 900.0)
+        self.assertEqual(composition["indicators"]["peso"]["total"]["order_now"], 78.0)
+        self.assertFalse(composition["indicators"]["pedidos"]["order"])
+        # Positivação por cliente: o pedido das notas de cada grupo no mês, ao lado do que faturou.
+        buyers = next(dim for dim in composition["indicators"]["positivacao"]["dims"] if dim["key"] == "c")
+        self.assertEqual(sorted((row["value_now"], row["order_value_now"]) for row in buyers["rows"] if row["value_now"]), [(420.0, 400.0), (440.0, 500.0)])
+        self.assertNotIn("order_now", composition["indicators"]["pedidos"]["dims"][0]["rows"][0])
+        top = committee.top_customers(self.facts, 2026, 5, sales_budget.BASIS_GROSS)
+        alfa = next(row for row in top["rows"] if row["name"] == "COOP ALFA")
+        self.assertEqual((alfa["value"], alfa["order_value"], alfa["order_kg"]), (2400.0, 1000.0, 100.0))
+        self.assertEqual(top["order_total"], 1900.0)
+        customer = committee.customer_drill(self.facts, "J22222222", 2026, 5, sales_budget.BASIS_GROSS)
+        self.assertEqual(customer["sections"][0]["rows"][4]["order_value"], 500.0)
+
+    def test_minutes_show_the_order_under_revenue_and_weight(self):
+        data = committee.panel_data(2026, 5, TODAY)
+        rows = {row["key"]: row for row in committee.minutes(data, TODAY, [])["rows"]}
+        self.assertEqual((rows["faturamento"]["order"]["real"], rows["faturamento"]["order"]["vs"]), ("R$ 900", "-4,4%"))  # 860 ÷ 900 − 1
+        self.assertEqual(rows["peso"]["order"]["label"], "Peso do pedido")
+        self.assertIsNone(rows["positivacao"]["order"])
+
+    def test_current_month_brings_the_order_of_the_invoices(self):
+        payload = {"basis": sales_budget.BASIS_GROSS, "billing": [{"m": 5, "n": 860.0, "t": 688.0, "k": 70.0}], "orders": [],
+                   "goals": {"units": []}, "business": [{"m": 5, "total": 20, "elapsed": 10}]}
+        with mock.patch.object(budget_panel, "budget_payload", return_value=payload):
+            current = committee.current_month_summary(datetime.date(2026, 5, 20))
+        self.assertEqual((current["billed_value"], current["billed_order_value"], current["billed_order_kg"]), (860.0, 900.0, 78.0))
+
+    def test_queries_carry_the_order_allocation(self):
+        self.assertIn("PEDIDO_BRUTO", committee.LINES_SQL)
+        self.assertIn("LEFT JOIN E075DER DER", committee.LINES_SQL)
+        self.assertIn("NVL(PI.QTDFAT, 0) + NVL(PI.QTDABE, 0)", committee.LINES_SQL)
+        sql = budget_panel.INVOICE_LINES_SQL.format(extra="")
+        self.assertIn("COM_PEDIDO", sql)
+        self.assertIn("PEDIDO_SEM_IMPOSTOS", sql)

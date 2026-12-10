@@ -2755,11 +2755,18 @@ class SalesBreakEven(models.Model):
 
 
 class CommitteeNote(models.Model):
-    """Justificativa do mês de um indicador do Comitê Comercial (escrita pelo supervisor no pré-comitê)."""
+    """Justificativa do mês de um indicador do Comitê Comercial (escrita pelo supervisor no pré-comitê), do
+    indicador inteiro ou de um agrupamento dele ("O que explica o mês": família, representante, unidade ou
+    cliente). A ação ligada (action_number) é registrada na mesma tela."""
 
     year = models.PositiveSmallIntegerField()
     month = models.PositiveSmallIntegerField()
     indicator = models.CharField(max_length=30)
+    # Vazio: o indicador inteiro. "f", "r", "u" ou "c": família, representante, unidade ou cliente.
+    dimension = models.CharField(max_length=2, blank=True, default="")
+    # O item do agrupamento (código da família, do representante, da unidade ou a raiz do CNPJ) e o nome dele.
+    item = models.CharField(max_length=40, blank=True, default="")
+    item_label = models.CharField(max_length=160, blank=True, default="")
     text = models.TextField(blank=True)
     action_number = models.PositiveIntegerField(blank=True, null=True)
     updated_by = models.ForeignKey(
@@ -2768,13 +2775,14 @@ class CommitteeNote(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-year", "-month", "indicator"]
+        ordering = ["-year", "-month", "indicator", "dimension", "item"]
         constraints = [
-            models.UniqueConstraint(fields=["year", "month", "indicator"], name="uniq_committee_note"),
+            models.UniqueConstraint(fields=["year", "month", "indicator", "dimension", "item"], name="uniq_committee_note_item"),
         ]
 
     def __str__(self):
-        return f"{self.month:02d}/{self.year} {self.indicator}"
+        where = f" {self.dimension}:{self.item_label or self.item}" if self.dimension else ""
+        return f"{self.month:02d}/{self.year} {self.indicator}{where}"
 
 
 class CommitteeAction(models.Model):
@@ -2854,3 +2862,27 @@ class CommitteeValue(models.Model):
 
     def __str__(self):
         return f"{self.month:02d}/{self.year} {self.key}: {self.value}"
+
+
+class CommitteeMonthClose(models.Model):
+    """Mês fechado no Comitê Comercial (botão "Fechar o mês"). Depois do fechamento, nada do mês muda: justificativas
+    (dos indicadores e dos agrupamentos), observações da ata, metas e números digitados do mês. O real, a meta e o
+    status dos 9 indicadores ficam os da foto tirada no fechamento (`snapshot`). Permanente: não há tela nem
+    endpoint para reabrir. As ações seguem o próprio ciclo em Ações e decisões."""
+
+    year = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    snapshot = models.JSONField(default=dict)
+    closed_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, blank=True, null=True, related_name="committee_month_closes",
+    )
+    closed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-year", "-month"]
+        constraints = [
+            models.UniqueConstraint(fields=["year", "month"], name="uniq_committee_month_close"),
+        ]
+
+    def __str__(self):
+        return f"{self.month:02d}/{self.year} fechado"

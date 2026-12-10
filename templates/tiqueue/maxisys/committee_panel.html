@@ -1,43 +1,55 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=14">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head">
     <div>
-        <h2>Comitê Comercial · Painel</h2>
-        <p>O que aconteceu no mês e no acumulado. Justificar só o que está em "Abaixo" ou "Atenção" · mensal, até o dia 10: pré-comitê com os supervisores e comitê com a Diretoria{% if data %} · dados das {{ data.loaded_at }}{% endif %}</p>
+        <h2>Comitê Comercial · Painel{% if branch %} <span class="cm-branch-tag" data-branch="{{ branch.code }}"><i class="cm-branch-dot" aria-hidden="true"></i>{{ branch.name }}</span>{% endif %}</h2>
+        <p>O que aconteceu no mês e no acumulado. Justificativa obrigatória no que está abaixo da meta ("Abaixo" ou "Atenção") e opcional no que está no alvo · mensal, até o dia 10: pré-comitê com os supervisores e comitê com a Diretoria{% if data %} · dados das {{ data.loaded_at }}{% endif %}</p>
     </div>
     <div class="mx-toolbar-group">
         <span class="mx-toolbar-label">Ano</span>
-        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}">{{ item }}</a>{% endfor %}
+        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}{{ branch_query }}">{{ item }}</a>{% endfor %}
     </div>
 </div>
 {% include "tiqueue/maxisys/committee_nav.html" %}
+{% include "tiqueue/maxisys/committee_branches.html" %}
 
 <div class="mx-toolbar cm-toolbar">
     <div class="mx-toolbar-group" role="group" aria-label="Mês de análise">
         <span class="mx-toolbar-label">Mês de análise</span>
-        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip cm-month-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}" href="{{ chip.url }}"{% if chip.running %} title="Mês em andamento: sem status"{% endif %}>{{ chip.label }}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
+        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip cm-month-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}{% if chip.closed %} is-closed{% endif %}" href="{{ chip.url }}"{% if chip.running %} title="Mês em andamento: sem status"{% elif chip.closed %} title="Mês fechado: não muda mais"{% endif %}>{{ chip.label }}{% if chip.closed %}{% include "tiqueue/maxisys/committee_lock.html" %}{% endif %}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
     </div>
-    {% if data %}<span class="cm-toolbar-note">Tolerância "Atenção": {{ tolerance_label }} · faturamento {{ data.basis_label }}</span>{% endif %}
+    {% if data %}<span class="cm-toolbar-note">Tolerância "Atenção": {{ tolerance_label }} · faturamento {{ data.basis_label }}</span>
+    {% if data.closed %}<span class="mx-badge is-good cm-closed-badge" title="Fechado em {{ data.closed.at }}{% if data.closed.by %} por {{ data.closed.by }}{% endif %}">{% include "tiqueue/maxisys/committee_lock.html" %} Mês fechado</span>
+    {% elif close.allowed and not data.running and not branch %}<button type="button" class="mx-btn cm-close-btn" id="cmCloseMonth" title="Trava o mês para sempre: pede confirmação">{% include "tiqueue/maxisys/committee_lock.html" %} Fechar {{ data.month_label }}</button>{% endif %}{% endif %}
 </div>
 
 {% if data_error %}
 <div class="mx-alert is-bad" role="alert"><svg class="mx-ico"><use href="#mx-i-alert"/></svg><div><strong>Não foi possível montar o painel.</strong><br>{{ data_error }}</div></div>
 {% else %}
+{% if data.closed %}<div class="mx-alert is-good cm-closed-alert" role="status">{% include "tiqueue/maxisys/committee_lock.html" with extra="mx-ico" %}<div><strong>{{ data.closed.label|capfirst }} está fechado</strong> desde {{ data.closed.at }}{% if data.closed.by %}, por {{ data.closed.by }}{% endif %}. Nada do mês muda mais: justificativas, metas e números digitados ficam travados, e o real, a meta e o status dos 9 indicadores são os do fechamento{% if data.closed.data_at %} (dados do ERP das {{ data.closed.data_at }}){% endif %}. As ações seguem em <a href="{{ actions_url }}">Ações e decisões</a>.</div></div>{% endif %}
+{% if branch %}<div class="mx-alert cm-branch-alert" data-branch="{{ branch.code }}" role="status"><i class="cm-branch-dot" aria-hidden="true"></i><div><strong>Filial {{ branch.name }}</strong>: só as notas dessa unidade do orçamento, contra a meta do orçamento dela (faturamento, peso e preço; os outros indicadores ficam sem meta, porque as metas digitadas são da empresa toda). A tela fica só de leitura: justificativas, ações, metas digitadas e o fechamento do mês valem para o total. <a href="{{ page_url }}?ano={{ year }}&amp;mes={{ month }}">Ver a empresa toda</a></div></div>{% endif %}
 {% if data.running %}<div class="mx-alert is-info"><svg class="mx-ico"><use href="#mx-i-info"/></svg><div>{{ data.month_label|capfirst }} ainda está em andamento: os números são parciais e os indicadores ficam sem status. O comitê analisa o último mês fechado.</div></div>{% endif %}
 
 {# Mini abas, como as abas da planilha: o painel, uma por indicador (com o status do mês), os dados e o roteiro. #}
 <div class="cm-sheets" role="tablist" aria-label="Abas do comitê" id="cmSheets">
-    {% for sheet in sheets %}<button type="button" class="cm-sheet-tab{% if forloop.first %} is-active{% endif %} is-{{ sheet.kind }}" role="tab" id="cmTab-{{ sheet.key }}" data-cm-sheet="{{ sheet.key }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" aria-controls="{% if sheet.kind == 'indicador' %}cmSheetIndicator{% else %}cmSheet-{{ sheet.key }}{% endif %}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"{% if sheet.status %} title="{{ sheet.status_label }}"{% endif %}>{% if sheet.status %}<i class="cm-dot is-{{ sheet.status }}" aria-hidden="true"></i>{% elif sheet.kind == 'painel' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-chart"/></svg>{% elif sheet.kind == 'dados' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-layers"/></svg>{% else %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-info"/></svg>{% endif %}<span>{{ sheet.label }}</span>{% if sheet.status %}<span class="mx-sr-only"> · {{ sheet.status_label }}</span>{% endif %}{% if sheet.kind == 'roteiro' and ritual.pending %}<span class="cm-tab-count" title="Itens a validar">{{ ritual.pending }}</span>{% endif %}</button>{% endfor %}
+    {% for sheet in sheets %}<button type="button" class="cm-sheet-tab{% if forloop.first %} is-active{% endif %} is-{{ sheet.kind }}" role="tab" id="cmTab-{{ sheet.key }}" data-cm-sheet="{{ sheet.key }}" aria-selected="{% if forloop.first %}true{% else %}false{% endif %}" aria-controls="{% if sheet.kind == 'indicador' %}cmSheetIndicator{% else %}cmSheet-{{ sheet.key }}{% endif %}" tabindex="{% if forloop.first %}0{% else %}-1{% endif %}"{% if sheet.status %} title="{{ sheet.status_label }}"{% endif %}>{% if sheet.status %}<i class="cm-dot is-{{ sheet.status }}" aria-hidden="true"></i>{% elif sheet.kind == 'painel' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-chart"/></svg>{% elif sheet.kind == 'dados' %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-layers"/></svg>{% else %}<svg class="mx-ico" aria-hidden="true"><use href="#mx-i-info"/></svg>{% endif %}<span>{{ sheet.label }}</span>{% if sheet.status %}<span class="mx-sr-only"> · {{ sheet.status_label }}</span>{% endif %}{% if sheet.pending %}<span class="cm-tab-alert" title="Falta a justificativa obrigatória">!</span>{% endif %}{% if sheet.kind == 'roteiro' and ritual.pending %}<span class="cm-tab-count" title="Itens a validar">{{ ritual.pending }}</span>{% endif %}</button>{% endfor %}
 </div>
 
 {# ---------------------------------------------------------------- Painel #}
 <section class="cm-sheet" id="cmSheet-painel" role="tabpanel" aria-labelledby="cmTab-painel">
     <section class="mx-section">
         <div class="mx-kpi-hero cm-status-tiles" id="cmStatusTiles"></div>
+    </section>
+
+    <section class="mx-section">
+        <article class="mx-card mx-reveal" id="cmCardTrend" style="--i: 3">
+            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-pulse"/></svg></span><div><p class="mx-card-title">Evolução dos indicadores · {{ year }}<button type="button" class="cm-help" data-help="trend" aria-label="Como é calculado: Evolução dos indicadores" aria-expanded="false"></button></p><p class="mx-card-sub">Marque o que entra no gráfico · a medida põe indicadores de unidades diferentes na mesma escala · passe o mouse para ver os valores reais; botão direito num mês abre os registros da linha mais próxima</p></div></div>
+            <div class="cm-trend" id="cmTrend"></div>
+        </article>
     </section>
 
     <section class="mx-section">
@@ -71,31 +83,31 @@
 
     <div class="mx-kpi-hero cm-sheet-tiles" id="cmSheetTiles"></div>
 
-    <div class="cm-sheet-grid">
-        <article class="mx-card" id="cmCardChart">
-            <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-chart"/></svg></span><div><p class="mx-card-title" id="cmChartTitle">Mês a mês</p><p class="mx-card-sub">Colunas: real de cada ano · linha: meta · clique num mês para analisá-lo</p></div></div>
-            <div class="cm-combo" id="cmDetailChart"></div>
-            <div class="mx-legend cm-combo-legend" id="cmDetailLegend"></div>
-        </article>
-        <aside class="mx-card cm-sheet-side" aria-label="Definição e justificativa">
+    <article class="mx-card cm-sheet-card" id="cmCardChart">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-chart"/></svg></span><div><p class="mx-card-title" id="cmChartTitle">Mês a mês</p><p class="mx-card-sub">Colunas: real de cada ano, com o valor em cima · linha: meta · clique num mês para analisá-lo</p></div></div>
+        <div class="cm-combo" id="cmDetailChart"></div>
+        <div class="mx-legend cm-combo-legend" id="cmDetailLegend"></div>
+    </article>
+
+    {# Justificativa e ação na mesma tela: a ação entra em "Ações e decisões" com número automático. #}
+    <article class="mx-card cm-sheet-card" id="cmCardNote">
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-target"/></svg></span><div><p class="mx-card-title" id="cmNoteTitle">Justificativa e ação do mês</p><p class="mx-card-sub">{% if branch %}Só leitura na filial: a justificativa e a ação do mês ficam no total da empresa{% else %}Escreva o fato e o número e, se precisar, registre a ação aqui mesmo: ela entra em Ações e decisões com número automático{% endif %}</p></div></div>
+        <div class="cm-note-layout">
             <dl class="cm-facts" id="cmDetailFacts"></dl>
             <form class="cm-note" id="cmNoteForm" autocomplete="off">
                 {% csrf_token %}
-                <label class="cm-field"><span>Justificativa do mês <small>(preenchida pelo supervisor no pré-comitê: fato e número)</small></span>
-                    <textarea class="mx-input" id="cmNoteText" rows="5" maxlength="4000" placeholder="Ex.: queda de 12% em bobina mono por parada de 9 dias na extrusora 3; carteira de 180 t para o próximo mês."></textarea>
+                <label class="cm-field"><span>Justificativa do mês <b class="cm-required" id="cmNoteRequired"></b> <small>(pelo supervisor no pré-comitê: fato e número)</small></span>
+                    <textarea class="mx-input" id="cmNoteText" rows="4" maxlength="4000" placeholder="Ex.: queda de 12% em bobina mono por parada de 9 dias na extrusora 3; carteira de 180 t para o próximo mês."></textarea>
                 </label>
-                <label class="cm-field"><span>Ação nº <small>(nº na lista de Ações e decisões; obrigatória se "Abaixo")</small></span>
-                    <input class="mx-input" id="cmNoteAction" inputmode="numeric" list="cmActionList" placeholder="nº da ação">
-                </label>
-                <datalist id="cmActionList"></datalist>
+                <div class="cm-plan" id="cmNotePlan"></div>
                 <div class="cm-note-tools">
-                    <button type="submit" class="mx-btn" id="cmNoteSave">Salvar justificativa</button>
-                    <a class="mx-btn mx-btn-ghost" id="cmNewAction" href="{{ actions_url }}">Criar ação</a>
+                    <button type="submit" class="mx-btn" id="cmNoteSave">Salvar justificativa e ação</button>
+                    <a class="mx-btn mx-btn-ghost" id="cmActionLink" href="{{ actions_url }}" hidden>Ver em Ações e decisões</a>
                     <span class="cm-status-text" id="cmNoteStatus" role="status" aria-live="polite"></span>
                 </div>
             </form>
-        </aside>
-    </div>
+        </div>
+    </article>
 
     <article class="mx-card cm-sheet-card" id="cmCardSeries">
         <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-layers"/></svg></span><div><p class="mx-card-title">Tabela do indicador</p><p class="mx-card-sub">Real dos 3 anos, meta, real ÷ meta (R/M) e as variações entre os anos, mês a mês e no acumulado</p></div></div>
@@ -103,7 +115,7 @@
     </article>
 
     <article class="mx-card cm-sheet-card" id="cmCardComposition">
-        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-pulse"/></svg></span><div><p class="mx-card-title" id="cmCompositionTitle">O que explica o mês</p><p class="mx-card-sub" id="cmCompositionSub">O indicador do mês aberto por família, representante, unidade e cliente, contra o mesmo mês do ano anterior</p></div></div>
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-pulse"/></svg></span><div><p class="mx-card-title" id="cmCompositionTitle">O que explica o mês</p><p class="mx-card-sub" id="cmCompositionSub">O indicador do mês aberto por família, representante, unidade e cliente, contra o mesmo mês do ano anterior · cada linha aceita justificativa e ação</p></div></div>
         <div class="cm-composition-tools">
             <div class="mx-segment-toggle" role="group" aria-label="Abrir por" id="cmCompositionDims"></div>
             <span class="cm-status-text" id="cmCompositionNote" role="status" aria-live="polite"></span>
@@ -121,6 +133,7 @@
             <span><i class="cm-swatch is-calc"></i>calculado</span>
             <span><i class="cm-swatch is-typed"></i>texto azul = dado digitado</span>
             <span><i class="cm-swatch is-month"></i>mês de análise</span>
+            {% if data.closed_months %}<span><i class="cm-swatch is-closed"></i>traço verde = mês fechado (real e meta do fechamento)</span>{% endif %}
             <a class="mx-btn mx-btn-ghost cm-head-link" href="{{ goals_year_url }}">Editar metas</a>
         </div>
         <div class="mx-table-wrap cm-data-wrap" id="cmDataGrid"></div>
@@ -179,15 +192,85 @@
     </article>
 </section>
 
-<details class="mx-notes">
+<details class="mx-notes cm-calc-notes" id="cmCalcNotes">
     <summary>Como os números são calculados (e o que foi conferido contra a planilha)</summary>
+    <p class="cm-calc-intro">Os mesmos textos aparecem no botão "?" ao lado de cada coluna e card calculado. Para conferir um número, todo card e tabela abre os registros que o formam (botão direito, toque longo, ⋯ ou "Expandir dados").</p>
+
+    <h4>De onde vêm os números</h4>
     <ul>
-        <li>Recorte do orçamento do PBIX: notas de venda da empresa 1, só os grupos de produto com meta (sem aparas, refugo e subprodutos), sem ISOLAX e sem os clientes do grupo. Faturamento = valor bruto da nota menos a devolução (sem IPI, sem bonificação). De jan/2024 a fev/2026 o faturamento ficou, na média dos meses, a 0,4% dos números da planilha, o peso a 1,1% e os pedidos a 1,7%.</li>
-        <li>Cliente = grupo de empresas (raiz do CNPJ) ou CPF: a positivação fica a 4% da planilha (por código de cliente passaria 45%). Novo: primeira compra do grupo no mês. Reativação: voltou a comprar depois de 3 meses ou mais sem comprar. Perdido: completou 3 meses sem compra no mês.</li>
-        <li>Status do mês (o da planilha): No alvo se o real alcança a meta (nos perdidos, se fica abaixo); Atenção até a tolerância; Abaixo além dela; Sem meta quando não há meta. Acumulado: soma, média (positivação e perdidos) ou a razão das somas (ticket e preço).</li>
-        <li>Metas: faturamento e peso vêm das metas do ano (Metas de Vendas ou o orçamento do PBIX: em 2026, R$ 316.377.276 e 14.682.528 kg, as mesmas da planilha mês a mês). As dos outros indicadores estão em branco na planilha e são digitadas no botão "Preencher" (coluna Meta, aba do indicador ou aba Dados) ou em "Metas e dados"; faturamento e peso também, mas só nos meses sem meta no orçamento.</li>
-        <li>Oportunidades e pedidos em risco não existem no ERP: vêm da Revisão Semanal, no botão "Preencher" do mês corrente. Sem o valor digitado, os pedidos em risco são os pedidos em atraso.</li>
-        <li>"O que explica o mês", na aba de cada indicador: o mês aberto por família, representante, unidade e cliente, contra o mesmo mês do ano anterior. Nos indicadores de clientes, o grupo conta onde comprou (nos perdidos, onde comprou pela última vez) e pode aparecer em mais de uma família.</li>
+        <li>Recorte do orçamento do PBIX: notas de venda da empresa 1 (só as transações que faturam: sem bonificação), só os grupos de produto com meta (sem aparas, refugo e subprodutos), sem ISOLAX e sem os clientes do grupo (códigos 1001, 1002 e 1004). O ERP é consultado de janeiro do ano retrasado até o fim do ano em análise (no ano corrente, até hoje), com 4 meses a mais antes, para as regras de 3 meses dos clientes; a consulta fica guardada por 10 minutos (a hora aparece no topo: "dados das …").</li>
+        <li>Faturamento = valor bruto dos itens (sem IPI) menos a parte devolvida: cada item perde a fração devolvida (quantidade devolvida ÷ quantidade faturada). A base segue a da meta do ano, mostrada no topo: hoje, faturamento {{ data.basis_label }}. De jan/2024 a fev/2026 o faturamento ficou, na média dos meses, a 0,4% dos números da planilha, o peso a 1,1% e os pedidos a 1,7%.</li>
+        <li>Peso = peso líquido dos itens menos a mesma fração devolvida. O painel mostra em toneladas; "Metas e dados" e o botão "Preencher" usam kg.</li>
+        <li>Nº de pedidos = pedidos distintos (empresa, filial e número) com nota no mês; um pedido faturado em dois meses conta nos dois. Ticket médio = faturamento ÷ pedidos. Preço médio = faturamento ÷ peso.</li>
+        <li>Valor e peso do pedido (ao lado do faturamento e do peso em todas as tabelas, cards e gráficos): o pedido das notas do mês, no mês da nota e no mesmo recorte (o filtro de filial vale igual). Valor = quantidade pedida × preço unitário do item do pedido, sem IPI (a mesma base do valor bruto da nota); peso = quantidade pedida × peso líquido do cadastro do produto (sem peso no cadastro, o peso por unidade da própria nota). Um item faturado em várias notas ou meses tem o pedido rateado pela quantidade de cada nota ÷ (quantidade já faturada do item + saldo em aberto): o valor original entra uma vez só e o saldo cancelado fica nele. A devolução sai como no faturamento; nota sem item de pedido não tem valor de pedido. "Faturado × pedido" = faturado ÷ pedido − 1. Não tem meta nem status; no mês fechado, vale o da foto do fechamento (nos meses fechados antes de o pedido entrar no painel, o do ERP).</li>
+        <li>Família e unidade: a família da meta e a unidade do orçamento (pela família, o grupo de produto e a filial de produção), como no painel Orçamento. Representantes com mais de um código contam no código principal.</li>
+    </ul>
+
+    <h4>Clientes</h4>
+    <ul>
+        <li>Cliente = grupo de empresas (raiz do CNPJ, os 8 primeiros dígitos) ou CPF; sem documento, o próprio código. Assim a positivação fica a 4% da planilha (por código de cliente passaria 45%).</li>
+        <li>Positivação: grupos com faturamento no mês, no recorte do orçamento.</li>
+        <li>Novo: a primeira compra do grupo na empresa 1 (de qualquer produto) foi no mês.</li>
+        <li>Reativação: comprou no mês, não comprou nos 3 meses anteriores e já tinha comprado antes deles.</li>
+        <li>Perdido: completou 3 meses sem compra no mês. A última compra foi no 3º mês antes (ex.: comprou em agosto e não comprou em setembro, outubro e novembro: perdido em novembro). Quanto menor, melhor.</li>
+    </ul>
+
+    <h4>Status, acumulado e comparações</h4>
+    <ul>
+        <li>R/M = real ÷ meta − 1 (ex.: real de 110 contra meta de 100 → +10%). "vs" o ano anterior = real ÷ real do mesmo mês do ano anterior − 1.</li>
+        <li>Status do mês (o da planilha): No alvo se o real alcança a meta (nos perdidos, se fica igual ou abaixo); Atenção se fica abaixo, até a tolerância (inclusive, hoje {{ tolerance_label }}, ajustada em "Metas e dados"); Abaixo além dela; Sem meta quando a meta está vazia ou é zero; Em andamento no mês corrente, ainda aberto; Sem dado quando não há real.</li>
+        <li>A justificativa é obrigatória em "Abaixo" e "Atenção" e opcional no alvo. A ação vai no mesmo formulário, na aba do indicador ou em cada linha de "O que explica o mês", e ganha o número sozinha em Ações e decisões.</li>
+        <li>Acumulado: de janeiro até o mês de análise. Soma dos meses em faturamento, peso, novos, reativação e pedidos; média dos meses em positivação e perdidos; razão das somas em ticket (Σ faturamento ÷ Σ pedidos) e preço (Σ faturamento ÷ Σ peso). Fica em branco se algum mês do período não tem valor; a meta acumulada só aparece com todos os meses com meta. Contra o ano anterior, compara-se o mesmo período.</li>
+        <li>Mês de análise: o último mês fechado; o mês corrente aparece como "Em andamento". Nos anos que já passaram, dezembro.</li>
+    </ul>
+
+    <h4>Metas</h4>
+    <ul>
+        <li>Faturamento e peso vêm das metas do ano (Metas de Vendas ou o orçamento do PBIX: em 2026, R$ 316.377.276 e 14.682.528 kg, as mesmas da planilha mês a mês). As dos outros indicadores estão em branco na planilha e são digitadas no botão "Preencher" (coluna Meta, aba do indicador ou aba Dados) ou em "Metas e dados"; faturamento e peso também, mas só nos meses sem meta no orçamento.</li>
+        <li>Meta de ticket = meta de faturamento ÷ meta de pedidos; meta de preço = meta de faturamento ÷ meta de peso. São calculadas e não se digitam.</li>
+        <li>Na coluna "Ano" de "Metas e dados": soma dos meses; em positivação e perdidos, a média dos meses.</li>
+    </ul>
+
+    <h4>Mês corrente</h4>
+    <ul>
+        <li>Projeção = faturado no mês até hoje + o saldo a faturar dos itens de pedido em aberto com entrega no mês (os atrasados deste ano e os sem data de entrega entram no mês), contra a meta de faturamento do mês: o orçamento ou, sem ele, a meta digitada. Ritmo = dias úteis passados ÷ dias úteis do mês. É a mesma base do painel Orçamento.</li>
+        <li>Oportunidades e pedidos em risco não existem no ERP: vêm da Revisão Semanal, no botão "Preencher" do mês corrente. Sem o valor digitado, os pedidos em risco são os pedidos em atraso: itens de pedido em aberto com entrega antes de hoje, pelo saldo a faturar.</li>
+        <li>Decisões pedidas à Diretoria: ações do tipo "Decisão da Diretoria" com status Aberto ou Em andamento. Vencidas: ações e decisões com status Aberto ou Em andamento e prazo antes de hoje.</li>
+    </ul>
+
+    <h4>O que explica o mês (aba de cada indicador)</h4>
+    <ul>
+        <li>O mês aberto por família, representante, unidade e cliente, contra o mesmo mês do ano anterior. Diferença = valor do mês − valor do mesmo mês do ano anterior; Variação = valor do mês ÷ valor do mesmo mês do ano anterior − 1; Participação (faturamento e peso) = valor do item ÷ total do mês. A linha "Total" é o indicador do mês.</li>
+        <li>Nos indicadores de clientes, o grupo conta onde comprou (nos perdidos, onde comprou pela última vez) e pode aparecer em mais de uma família, representante ou unidade: a soma das linhas pode passar do total. No ticket e no preço, cada linha é a razão do próprio item (faturamento ÷ pedidos ou ÷ peso), com o volume ao lado.</li>
+        <li>Por cliente: os 40 que mais mudaram (no preço médio, os de maior peso). Na positivação, todos os que compraram num dos dois meses (até 800): Ganho (comprou só agora), Perdido (só no ano anterior) ou Manteve (nos dois); ganhos − perdidos = a variação da positivação.</li>
+    </ul>
+
+    <h4>Filtro de filial</h4>
+    <ul>
+        <li>Filial = unidade do orçamento ("FILIAL ORÇ" do PBIX), a mesma do painel Orçamento: Matriz, Ráfia, Big Bag, Serafina, Adesivado e São Paulo. Cada nota cai numa só, pela família, o grupo de produto e a filial de produção do pedido (o Adesivado fatura pela filial 1, mas é unidade própria). Cada filial tem a sua cor: Matriz azul, Ráfia verde, Serafina vermelho, Big Bag roxo, Adesivado âmbar e São Paulo rosa.</li>
+        <li>Com uma filial escolhida, o Painel (cards, gráficos, abas, Dados, "O que explica o mês" e "Expandir dados") e o Top 100 mostram só as notas dela. A meta é a do orçamento da filial (faturamento e peso; a de preço sai delas). As outras metas são digitadas para a empresa toda e ficam de fora: na filial, esses indicadores aparecem "Sem meta".</li>
+        <li>Clientes na filial: positivação, reativação e perdidos olham só as compras da filial (perdido = completou 3 meses sem comprar dela; reativação = cliente da empresa há mais de 3 meses que comprou dela depois de 3 meses ou mais sem comprar dela, inclusive a primeira compra na filial). Novo continua sendo a primeira compra na empresa e conta na filial em que o cliente comprou no mês. Um cliente que compra de duas filiais conta nas duas, e um pedido com itens de duas filiais também: a soma das filiais pode passar do total.</li>
+        <li>Justificativas, ações, metas digitadas, a Revisão Semanal (oportunidades e pedidos em risco digitados) e o fechamento do mês são da empresa toda: na filial a tela é só leitura. Ao fechar o mês, a foto de cada filial é guardada junto, e a filial mostra o mês fechado como estava.</li>
+    </ul>
+
+    <h4>Fechamento do mês</h4>
+    <ul>
+        <li>Com o mês justificado, quem tem "Editar metas e dados do comitê" no cadastro (ou é administrador) usa o botão "Fechar …" no topo do Painel ou da Ata. A confirmação lista o que trava, e o "Sim" só libera depois de 5 segundos. Só se fecha um mês que já terminou e sem nenhuma justificativa obrigatória faltando.</li>
+        <li>Fechado, é para sempre: as justificativas (dos indicadores e dos agrupamentos), as observações da ata, as metas e os números digitados do mês não mudam mais. O real, a meta e o status dos 9 indicadores ficam os da foto tirada no fechamento, inclusive no gráfico, na aba Dados e no acumulado dos meses seguintes. Os meses fechados aparecem com cadeado. As ações seguem em Ações e decisões.</li>
+        <li>"O que explica o mês", o Top 100 e o "Expandir dados" continuam lendo o ERP: se o ERP for ajustado depois, os totais deles podem diferir um pouco da foto.</li>
+    </ul>
+
+    <h4>Evolução dos indicadores (gráfico de linhas do Painel)</h4>
+    <ul>
+        <li>Cada indicador marcado vira uma linha, de janeiro a dezembro de {{ year }}. Como as unidades são diferentes (R$, toneladas, clientes, pedidos, R$/kg), o gráfico tem um eixo só e a medida põe todos na mesma escala.</li>
+        <li>Índice = valor do mês ÷ média mensal de {{ year|add:"-1" }} × 100 (só os meses com dado). % da meta = real ÷ meta do mês. vs {{ year|add:"-1" }} = real ÷ real do mesmo mês de {{ year|add:"-1" }} − 1. "Valor real" só com indicadores da mesma unidade: um sozinho, ou os de clientes juntos.</li>
+        <li>A dica mostra a medida e o valor real de cada linha, e o ⋯ do card mostra tudo como tabela. O mês em andamento fica fora das linhas, porque é parcial (a dica do mês mostra o parcial); os meses fechados usam os valores do fechamento. O que fica marcado é lembrado neste navegador.</li>
+    </ul>
+
+    <h4>Gráfico e Top 100</h4>
+    <ul>
+        <li>Gráfico da aba: colunas com o real de cada ano no mês e a linha da meta do ano. O valor resumido fica acima das colunas, em diagonal (mi = milhões, mil = milhares, t = toneladas); com pouco espaço, só o do ano em análise.</li>
+        <li>Top 100 clientes: grupos por faturamento de janeiro até o mês de análise, contra o mesmo período do ano anterior. Curva ABC: A = os que formam os primeiros 80% do faturamento (o que cruza os 80% também é A), B = até 95%, C = o resto. Participação = faturamento do cliente ÷ total; acumulada = a soma até ele no ranking. O representante do grupo é o que mais faturou para ele nos anos consultados.</li>
     </ul>
 </details>
 {{ panel_payload|json_script:"cmData" }}
@@ -198,6 +281,6 @@
 {% block scripts %}
 {% if not data_error %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=4"></script>
+<script src="{% static '/js/committee.js' %}?v=14"></script>
 {% endif %}
 {% endblock %}

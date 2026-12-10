@@ -445,6 +445,17 @@ class InvoiceDetailTests(SimpleTestCase):
         self.assertIn(10042, params.values())
         self.assertEqual((params["inicio"], params["fim"]), (datetime.datetime(2026, 1, 1), datetime.datetime(2027, 1, 1)))
 
+    def test_order_value_of_each_line_for_the_committee(self):
+        # Linha com item de pedido: o valor e o peso do pedido rateados pela consulta; sem item de pedido, nenhum.
+        rows = [dict(INVOICE_ROWS[0], com_pedido=1, pedido_bruto=28000, pedido_sem_impostos=23000, pedido_peso=950), dict(INVOICE_ROWS[0], nota=99)]
+        self.run = FakeRun({**ERP_DATA, "lines": rows})
+        with mock.patch.object(commercial_dna, "_run", side_effect=self.run):
+            gross = {line["invoice"]: line for line in budget_panel.invoice_detail(2026, [3], [], [], [], [])}
+            net = {line["invoice"]: line for line in budget_panel.invoice_detail(2026, [3], [], [], [], [], net=True)}
+        self.assertEqual((gross["100"]["order_value"], gross["100"]["order_kg"], net["100"]["order_value"]), (28000.0, 950.0, 23000.0))
+        self.assertEqual((gross["99"]["order_value"], gross["99"]["order_kg"]), (None, None))
+        self.assertIn("LEFT JOIN E075DER DER", self.lines_statement()[0])
+
     def test_customer_filter(self):
         budget_panel.invoice_detail(2026, [12], [], [], [], [501])
         sql, params = self.lines_statement()

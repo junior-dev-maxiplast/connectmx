@@ -1,20 +1,21 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=14">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head">
     <div>
-        <h2>Comitê Comercial · Top 100 clientes</h2>
-        <p>Grupos de clientes (raiz do CNPJ) por faturamento de {{ period_label }}, contra o mesmo período de {{ year|add:"-1" }} · curva ABC (A até 80% do faturamento, B até 95%){% if basis_label %} · {{ basis_label }}{% endif %}</p>
+        <h2>Comitê Comercial · Top 100 clientes{% if branch %} <span class="cm-branch-tag" data-branch="{{ branch.code }}"><i class="cm-branch-dot" aria-hidden="true"></i>{{ branch.name }}</span>{% endif %}</h2>
+        <p>Grupos de clientes (raiz do CNPJ) por faturamento{% if branch %} na filial {{ branch.name }}{% endif %} de {{ period_label }}, contra o mesmo período de {{ year|add:"-1" }} · curva ABC (A até 80% do faturamento, B até 95%){% if basis_label %} · {{ basis_label }}{% endif %}</p>
     </div>
     <div class="mx-toolbar-group">
         <span class="mx-toolbar-label">Ano</span>
-        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}">{{ item }}</a>{% endfor %}
+        {% for item in years %}<a class="mx-chip{% if item == year %} is-active{% endif %}" href="{{ page_url }}?ano={{ item }}{{ branch_query }}">{{ item }}</a>{% endfor %}
     </div>
 </div>
 {% include "tiqueue/maxisys/committee_nav.html" %}
+{% include "tiqueue/maxisys/committee_branches.html" %}
 
 <div class="mx-toolbar cm-toolbar">
     <div class="mx-toolbar-group" role="group" aria-label="Até o mês">
@@ -53,6 +54,6 @@
 {% block scripts %}
 {% if not data_error %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=4"></script>
+<script src="{% static '/js/committee.js' %}?v=14"></script>
 {% endif %}
 {% endblock %}

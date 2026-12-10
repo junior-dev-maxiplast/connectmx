@@ -33,10 +33,18 @@ class User(AbstractUser):
     # Teto diario de analises de IA no Dashes. Em branco = sem limite, que é o
     # comportamento que existia antes deste campo; 0 bloqueia todas.
     dashes_ai_daily_limit = models.PositiveIntegerField(blank=True, null=True)
+    # Comitê Comercial: pode gravar as metas e os dados digitados (tela "Metas e dados" e botão "Preencher").
+    # Sem isto, essas telas ficam só para leitura; o administrador do sistema sempre pode.
+    can_edit_committee = models.BooleanField(default=False)
     email = models.EmailField(unique=True)
 
     USERNAME_FIELD = 'username'
     REQUIRED_FIELDS = ['userId', 'email']
+
+    @property
+    def can_edit_committee_data(self):
+        """Pode alterar as metas e os dados digitados do Comitê Comercial (marcado no cadastro, ou administrador)."""
+        return bool(self.can_edit_committee or self.is_system_admin or self.is_superuser)
 
     @property
     def is_support_staff(self):

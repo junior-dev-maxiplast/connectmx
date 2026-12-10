@@ -1,7 +1,7 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=14">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head cm-no-print">
@@ -19,7 +19,7 @@
 <div class="mx-toolbar cm-toolbar cm-no-print">
     <div class="mx-toolbar-group" role="group" aria-label="Mês analisado">
         <span class="mx-toolbar-label">Mês analisado</span>
-        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}" href="{{ chip.url }}">{{ chip.label }}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
+        {% for chip in month_chips %}{% if chip.available %}<a class="mx-chip{% if chip.active %} is-active{% endif %}{% if chip.running %} cm-running{% endif %}{% if chip.closed %} is-closed{% endif %}" href="{{ chip.url }}"{% if chip.closed %} title="Mês fechado: não muda mais"{% endif %}>{{ chip.label }}{% if chip.closed %}{% include "tiqueue/maxisys/committee_lock.html" %}{% endif %}</a>{% else %}<span class="mx-chip is-disabled" aria-disabled="true">{{ chip.label }}</span>{% endif %}{% endfor %}
     </div>
     <form class="mx-toolbar-group cm-meeting" method="get" action="{{ page_url }}">
         <input type="hidden" name="ano" value="{{ year }}">
@@ -29,7 +29,8 @@
         <button class="mx-btn mx-btn-ghost" type="submit">Ver</button>
         {% for item in meeting_dates %}<a class="mx-chip{% if item == meeting %} is-active{% endif %}" href="{{ page_url }}?ano={{ year }}&amp;mes={{ month }}&amp;data={{ item|date:'Y-m-d' }}" title="{% if item == today %}Hoje{% else %}Data de comitê com ações{% endif %}">{{ item|date:'d/m' }}</a>{% endfor %}
     </form>
-    {% if not data_error %}<button type="button" class="mx-btn" id="cmPrint">Imprimir ou salvar PDF</button>{% endif %}
+    {% if not data_error %}<span class="cm-toolbar-end">{% if close.closed %}<span class="mx-badge is-good cm-closed-badge" title="Fechado em {{ close.closed.at }}{% if close.closed.by %} por {{ close.closed.by }}{% endif %}">{% include "tiqueue/maxisys/committee_lock.html" %} Mês fechado</span>{% elif close.allowed and not minutes.running %}<button type="button" class="mx-btn mx-btn-ghost cm-close-btn" id="cmCloseMonth" title="Trava o mês para sempre: pede confirmação">{% include "tiqueue/maxisys/committee_lock.html" %} Fechar o mês</button>{% endif %}
+    <button type="button" class="mx-btn" id="cmPrint">Imprimir ou salvar PDF</button></span>{% endif %}
 </div>
 
 {% if data_error %}
@@ -48,10 +49,16 @@
             <span class="mx-badge is-info">{{ minutes.decided|length }} ação(ões) e decisão(ões) nesta reunião</span>
             {% if minutes.overdue %}<span class="mx-badge is-bad">{{ minutes.overdue|length }} pendência(s) vencida(s)</span>{% endif %}
         </p>
+        {% if minutes.closed %}<p class="cm-minutes-closed">{% include "tiqueue/maxisys/committee_lock.html" %} Mês fechado em {{ minutes.closed.at }}{% if minutes.closed.by %} por {{ minutes.closed.by }}{% endif %}: os números são os do fechamento{% if minutes.closed.data_at %} (dados do ERP das {{ minutes.closed.data_at }}){% endif %} e nada do mês muda mais.</p>{% endif %}
+        {% if minutes.missing_notes %}<p class="cm-minutes-alert">Falta a justificativa obrigatória (abaixo da meta): {% for row in minutes.missing_notes %}{{ row.label }}{% if not forloop.last %}, {% endif %}{% endfor %}. <a class="cm-no-print" href="{{ panel_url }}">Justificar no Painel →</a></p>{% endif %}
     </header>
 
     <section class="cm-minutes-section">
         <h4>Participantes e observações</h4>
+        {% if minutes.closed %}
+        <p class="cm-minutes-text" id="cmMinutesPrint">{{ minutes_note.text|default:"—" }}</p>
+        {% if minutes_note.by %}<p class="cm-minutes-muted cm-no-print">Última edição: {{ minutes_note.by }}, {{ minutes_note.at }} · mês fechado: só leitura.</p>{% endif %}
+        {% else %}
         <form class="cm-note cm-no-print" id="cmMinutesForm" autocomplete="off">
             {% csrf_token %}
             <textarea class="mx-input" id="cmMinutesText" rows="4" maxlength="4000" placeholder="Participantes do pré-comitê e da Diretoria, e as observações gerais da reunião.">{{ minutes_note.text }}</textarea>
@@ -61,6 +68,7 @@
             </div>
         </form>
         <p class="cm-print-only cm-minutes-text" id="cmMinutesPrint">{{ minutes_note.text|default:"—" }}</p>
+        {% endif %}
     </section>
 
     <section class="cm-minutes-section">
@@ -68,7 +76,7 @@
         {% if minutes.running %}<p class="cm-minutes-muted">Mês em andamento: números parciais e sem status. O comitê analisa o último mês fechado.</p>{% endif %}
         <div class="mx-table-wrap">
             <table class="mx-table mx-table-compact cm-table cm-minutes-table">
-                <thead><tr><th>Indicador</th><th class="is-num">Real</th><th class="is-num">Meta</th><th class="is-num">R/M</th><th class="is-num">Acumulado</th><th class="is-num">R/M acum.</th><th>Status</th><th>Justificativa</th><th>Ação</th></tr></thead>
+                <thead><tr><th>Indicador</th><th class="is-num">Real<button type="button" class="cm-help" data-help="real_mes" aria-label="Como é calculado: Real" aria-expanded="false"></button></th><th class="is-num">Meta<button type="button" class="cm-help" data-help="meta_mes" aria-label="Como é calculado: Meta" aria-expanded="false"></button></th><th class="is-num">R/M<button type="button" class="cm-help" data-help="rm" aria-label="Como é calculado: R/M" aria-expanded="false"></button></th><th class="is-num">Acumulado<button type="button" class="cm-help" data-help="real_acum" aria-label="Como é calculado: Acumulado" aria-expanded="false"></button></th><th class="is-num">R/M acum.<button type="button" class="cm-help" data-help="rm_acum" aria-label="Como é calculado: R/M acum." aria-expanded="false"></button></th><th>Status<button type="button" class="cm-help" data-help="status" aria-label="Como é calculado: Status" aria-expanded="false"></button></th><th>Justificativa</th><th>Ação</th></tr></thead>
                 <tbody>
                     {% for row in minutes.rows %}
                     <tr class="is-{{ row.tone }}">
@@ -82,6 +90,17 @@
                         <td class="cm-wrap">{{ row.note|default:"—" }}</td>
                         <td>{% if row.action_number %}nº {{ row.action_number }}{% else %}—{% endif %}</td>
                     </tr>
+                    {% if row.order %}
+                    <tr class="cm-order-row">
+                        <td class="cm-order-label">↳ {{ row.order.label }}<button type="button" class="cm-help" data-help="pedido" aria-label="Como é calculado: {{ row.order.label }}" aria-expanded="false"></button></td>
+                        <td class="is-num">{{ row.order.real }}</td>
+                        <td></td>
+                        <td></td>
+                        <td class="is-num">{{ row.order.acc_real }}</td>
+                        <td></td>
+                        <td colspan="3" class="cm-order-gap">faturado × pedido: {{ row.order.vs }} no mês · {{ row.order.acc_vs }} no acumulado</td>
+                    </tr>
+                    {% endif %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -89,7 +108,7 @@
     </section>
 
     <section class="cm-minutes-section">
-        <h4>2. Desvios e planos</h4>
+        <h4>2. Desvios, planos e destaques</h4>
         {% for row in minutes.deviations %}
         <div class="cm-deviation is-{{ row.tone }}">
             <p><strong>{{ row.label }}</strong> <span class="mx-badge is-{{ row.tone }}">{{ row.status_label }}</span> real {{ row.real }} contra meta {{ row.goal }} ({{ row.rm }})</p>
@@ -103,6 +122,25 @@
         {% empty %}
         <p class="cm-minutes-muted">Nenhum indicador em "Abaixo" ou "Atenção" no mês.</p>
         {% endfor %}
+        {% if minutes.highlights %}
+        <h5 class="cm-minutes-sub">Destaques: no alvo, com justificativa</h5>
+        {% for row in minutes.highlights %}
+        <div class="cm-deviation is-good">
+            <p><strong>{{ row.label }}</strong> <span class="mx-badge is-good">{{ row.status_label }}</span> real {{ row.real }} contra meta {{ row.goal }} ({{ row.rm }})</p>
+            <p><span class="cm-minutes-muted">Justificativa:</span> {{ row.note }}{% if row.note_by %} <span class="cm-minutes-muted">({{ row.note_by }})</span>{% endif %}</p>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% if minutes.group_notes %}
+        <h5 class="cm-minutes-sub">Por agrupamento: o que explica o mês</h5>
+        {% for note in minutes.group_notes %}
+        <div class="cm-deviation">
+            <p><strong>{{ note.indicator_label }} · {{ note.dimension_label }}: {{ note.item_label }}</strong></p>
+            {% if note.text %}<p><span class="cm-minutes-muted">Justificativa:</span> {{ note.text }}{% if note.by %} <span class="cm-minutes-muted">({{ note.by }})</span>{% endif %}</p>{% endif %}
+            {% if note.action %}<p><span class="cm-minutes-muted">Ação nº {{ note.action.number }}:</span> {{ note.action.description }} · responsável {{ note.action.responsible }} ({{ note.action.board_label }}) · prazo {{ note.action.deadline_br }} · <span class="mx-badge is-{% if note.action.overdue %}bad{% elif note.action.status == 'concluido' %}good{% else %}info{% endif %}">{{ note.action.status_label }}</span></p>{% endif %}
+        </div>
+        {% endfor %}
+        {% endif %}
     </section>
 
     <section class="cm-minutes-section">
@@ -157,6 +195,6 @@
 {% block scripts %}
 {% if not data_error %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=4"></script>
+<script src="{% static '/js/committee.js' %}?v=14"></script>
 {% endif %}
 {% endblock %}

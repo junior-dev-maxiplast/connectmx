@@ -83,3 +83,38 @@ class RepresentativeUserManagementTests(TestCase):
         representative.refresh_from_db()
         self.assertFalse(representative.is_representative)
         self.assertIsNone(representative.representative_code)
+
+
+class CommitteePermissionUserTests(TestCase):
+    """Opção "Editar metas e dados do comitê" no cadastro do usuário (criar, editar e listar)."""
+
+    def setUp(self):
+        self.user_model = get_user_model()
+        self.admin = self.user_model.objects.create_user(
+            userId="91001", username="admin.comite", email="admin.comite@example.com", nameUser="Admin Comite",
+            password="test-password", is_system_admin=True,
+        )
+        self.client.force_login(self.admin)
+        self.url = reverse("createUser")
+
+    def test_create_and_edit_keep_the_committee_permission(self):
+        page = self.client.get(self.url)
+        self.assertContains(page, 'name="can_edit_committee"', count=2)  # modais de cadastro e de edição
+        self.assertContains(page, "Editar metas e dados do comitê", count=2)
+        response = self.client.post(self.url, {
+            "form_id": "create", "nameUser": "Gerente Comercial", "userId": "91002", "username": "gerente.comercial",
+            "email": "gerente@example.com", "password": "initial-password", "can_access_internal": "on", "can_edit_committee": "on",
+        })
+        manager = self.user_model.objects.get(username="gerente.comercial")
+        self.assertTrue(manager.can_edit_committee)
+        self.assertTrue(manager.can_edit_committee_data)
+        self.assertContains(response, "Edita metas do comitê")
+        self.assertContains(response, 'data-can-committee="1"')
+        self.client.post(self.url, {
+            "form_id": "edit", "user_pk": manager.pk, "nameUser": manager.nameUser, "userId": manager.userId,
+            "username": manager.username, "email": manager.email, "can_access_internal": "on",
+        })
+        manager.refresh_from_db()
+        self.assertFalse(manager.can_edit_committee)
+        self.assertFalse(manager.can_edit_committee_data)
+        self.assertTrue(self.admin.can_edit_committee_data)  # administrador sempre pode
