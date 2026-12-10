@@ -1,7 +1,7 @@
 {% extends "tiqueue/maxisys/base.html" %}
 {% load static %}
 
-{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=8">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static '/style/committee.css' %}?v=14">{% endblock %}
 
 {% block content %}
 <div class="mx-page-head">
@@ -20,7 +20,7 @@
 
 <section class="mx-section">
     <article class="mx-card" id="cmGoalsCard">
-        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-target"/></svg></span><div><p class="mx-card-title">Dados digitados · {{ year }}</p><p class="mx-card-sub">O que não sai de consulta: as metas que o ERP não tem (faturamento e peso só nos meses sem meta no orçamento; os outros ficam travados) e os números da Revisão Semanal · sem meta, o indicador fica "Sem meta" · ticket e preço médio saem das metas de faturamento, peso e pedidos · Tab e Enter andam pela grade; colar do Excel preenche a linha · no Painel, o botão "Preencher" abre o mesmo dado</p></div></div>
+        <div class="mx-card-head"><span class="mx-card-icon"><svg class="mx-ico"><use href="#mx-i-target"/></svg></span><div><p class="mx-card-title">Dados digitados · {{ year }}</p><p class="mx-card-sub">O que não sai de consulta: as metas que o ERP não tem (faturamento e peso só nos meses sem meta no orçamento; os outros ficam travados) e os números da Revisão Semanal · sem meta, o indicador fica "Sem meta" · ticket e preço médio saem das metas de faturamento, peso e pedidos · Tab e Enter andam pela grade; colar do Excel preenche a linha · no Painel, o botão "Preencher" abre o mesmo dado · meses com cadeado estão fechados e não mudam mais</p></div></div>
         {% csrf_token %}
         <div class="mx-table-wrap cm-grid-wrap" id="cmGoalsGrid"></div>
         <div class="cm-form-tools">
@@ -51,5 +51,5 @@
 
 {% block scripts %}
 <script src="{% static '/js/maxisysLive.js' %}?v=9"></script>
-<script src="{% static '/js/committee.js' %}?v=8"></script>
+<script src="{% static '/js/committee.js' %}?v=14"></script>
 {% endblock %}

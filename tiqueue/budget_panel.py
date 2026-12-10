@@ -42,6 +42,25 @@ _SERAFINA_SQL = "CASE WHEN I.CODPRO IN ({codes}) THEN 1 ELSE 0 END".format(
 )
 _ISOLAX_SQL = "UPPER(NVL(P.DESPRO, ' ')) NOT LIKE '%ISOLAX%'"
 
+# Valor e peso do pedido de cada linha de nota (telas do comitê). Valor original do item do pedido: quantidade
+# pedida x preço unitário, sem IPI (a mesma base do valor bruto da nota). Peso original: quantidade pedida x peso
+# líquido do cadastro da derivação (sem peso no cadastro, o peso por unidade da própria nota). Os dois são rateados
+# pela parte do item que a linha faturou: quantidade da linha ÷ (quantidade já faturada do item + saldo em aberto);
+# assim o item faturado em várias notas ou meses soma o valor original uma vez só, e o saldo cancelado fica nele.
+# A devolução sai como no faturamento. Linha de nota sem item de pedido não tem valor de pedido (zero).
+_ORDER_SHARE_SQL = ("CASE WHEN NVL(PI.QTDFAT, 0) + NVL(PI.QTDABE, 0) > 0 "
+                    "THEN NVL(I.QTDFAT, 0) / (NVL(PI.QTDFAT, 0) + NVL(PI.QTDABE, 0)) ELSE 0 END")
+_ORDER_KG_UNIT_SQL = "COALESCE(NULLIF(DER.PESLIQ, 0), CASE WHEN NVL(I.QTDFAT, 0) > 0 THEN NVL(I.PESLIQ, 0) / I.QTDFAT ELSE 0 END)"
+# Parte do valor bruto da linha que sobra sem ICMS, PIS e COFINS: leva o valor do pedido à base sem impostos.
+_NET_SHARE_SQL = ("CASE WHEN NVL(I.VLRBRU, 0) > 0 "
+                  "THEN (NVL(I.VLRBRU, 0) - NVL(I.VLRICM, 0) - NVL(I.VLRPIF, 0) - NVL(I.VLRCFF, 0)) / I.VLRBRU ELSE 1 END")
+ORDER_COLUMNS_SQL = (
+    f"NVL(PI.QTDPED, 0) * NVL(PI.PREUNI, 0) * {_ORDER_SHARE_SQL} * (1 - {_RATIO}) AS PEDIDO_BRUTO,\n"
+    f"NVL(PI.QTDPED, 0) * NVL(PI.PREUNI, 0) * {_ORDER_SHARE_SQL} * (1 - {_RATIO}) * {_NET_SHARE_SQL} AS PEDIDO_SEM_IMPOSTOS,\n"
+    f"NVL(PI.QTDPED, 0) * {_ORDER_KG_UNIT_SQL} * {_ORDER_SHARE_SQL} * (1 - {_RATIO}) AS PEDIDO_PESO"
+)
+ORDER_JOIN_SQL = "LEFT JOIN E075DER DER ON DER.CODEMP = PI.CODEMP AND DER.CODPRO = PI.CODPRO AND DER.CODDER = PI.CODDER"
+
 BILLING_SQL = f"""
 SELECT MES, EMPRESA, FILIAL, FILIAL_PRODUCAO, CODFAM, FAMILIA, BI_LAMINADO, SERAFINA, REPRESENTANTE, CLIENTE,
        SUM(PESO) AS PESO, SUM(BRUTO) AS BRUTO, SUM(SEM_IMPOSTOS) AS SEM_IMPOSTOS
@@ -248,13 +267,16 @@ SELECT N.CODEMP AS EMPRESA, N.CODFIL AS FILIAL, N.NUMNFV AS NOTA, N.DATEMI AS DA
        P.DESPRO AS DESCRICAO, I.CODFAM AS CODFAM, F.DESFAM AS FAMILIA, {panels._BI_SQL} AS BI_LAMINADO, {_SERAFINA_SQL} AS SERAFINA,
        NVL(I.PESLIQ, 0) * (1 - {_RATIO}) AS PESO,
        NVL(I.VLRBRU, 0) * (1 - {_RATIO}) AS BRUTO,
-       (NVL(I.VLRBRU, 0) - NVL(I.VLRICM, 0) - NVL(I.VLRPIF, 0) - NVL(I.VLRCFF, 0)) * (1 - {_RATIO}) AS SEM_IMPOSTOS
+       (NVL(I.VLRBRU, 0) - NVL(I.VLRICM, 0) - NVL(I.VLRPIF, 0) - NVL(I.VLRCFF, 0)) * (1 - {_RATIO}) AS SEM_IMPOSTOS,
+       CASE WHEN PI.NUMPED IS NULL THEN 0 ELSE 1 END AS COM_PEDIDO,
+       {ORDER_COLUMNS_SQL}
 FROM E140NFV N
 JOIN E140IPV I ON I.CODEMP = N.CODEMP AND I.CODFIL = N.CODFIL AND I.CODSNF = N.CODSNF AND I.NUMNFV = N.NUMNFV
 JOIN E001TNS T ON T.CODEMP = I.CODEMP AND T.CODTNS = I.TNSPRO AND T.VENFAT = 'S'
 LEFT JOIN E012FAM F ON F.CODEMP = I.CODEMP AND F.CODFAM = I.CODFAM
 LEFT JOIN E075PRO P ON P.CODEMP = I.CODEMP AND P.CODPRO = I.CODPRO
 LEFT JOIN E120IPD PI ON PI.CODEMP = I.CODEMP AND PI.CODFIL = I.CODFIL AND PI.NUMPED = I.NUMPED AND PI.SEQIPD = I.SEQIPD
+{ORDER_JOIN_SQL}
 WHERE N.SITNFV = '2'
   AND N.CODCLI NOT IN (1001, 1002, 1004)
   AND N.CODEMP = 1
@@ -303,6 +325,9 @@ def invoice_detail(year, months, units, families, reps, customers, *, net=False)
             "product": (row.get("descricao") or "").strip() or str(row.get("produto") or ""),
             "kg": _f(dna._num(row.get("peso")), 1),
             "value": _f(dna._num(row.get("sem_impostos") if net else row.get("bruto"))),
+            # Valor e peso do pedido rateados para a linha (só nas telas do comitê); sem item de pedido, nenhum.
+            "order_kg": _f(dna._num(row.get("pedido_peso")), 1) if dna._int(row.get("com_pedido")) else None,
+            "order_value": _f(dna._num(row.get("pedido_sem_impostos") if net else row.get("pedido_bruto"))) if dna._int(row.get("com_pedido")) else None,
         })
     lines.sort(key=lambda line: (line["date"], line["invoice"]), reverse=True)
     customer_names = panels.customer_names({line["customer"] for line in lines[:MAX_INVOICE_LINES]})

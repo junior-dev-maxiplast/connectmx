@@ -1,0 +1,7 @@
+{# Filtro de filial (unidade do orçamento): "Todas" (a empresa) e uma por filial, cada uma com a sua cor (committee.css). #}
+<div class="mx-toolbar cm-toolbar cm-branch-bar">
+    <div class="mx-toolbar-group" role="group" aria-label="Filial">
+        <span class="mx-toolbar-label">Filial<button type="button" class="cm-help" data-help="filial" aria-label="Como funciona: filtro de filial" aria-expanded="false"></button></span>
+        {% for chip in branch_chips %}<a class="mx-chip cm-branch-chip{% if chip.active %} is-active{% endif %}" href="{{ chip.url }}" data-branch="{{ chip.code|default:'todas' }}"{% if chip.active %} aria-current="true"{% endif %}><i class="cm-branch-dot" aria-hidden="true"></i>{{ chip.label }}</a>{% endfor %}
+    </div>
+</div>

@@ -67,6 +67,7 @@ urlpatterns = [
     path('dashes/comite/metas/', committee_views.dashesCommitteeGoals, name='dashesCommitteeGoals'),
     path('dashes/comite/metas/salvar/', committee_views.dashesCommitteeGoalsSave, name='dashesCommitteeGoalsSave'),
     path('dashes/comite/ata/', committee_views.dashesCommitteeMinutes, name='dashesCommitteeMinutes'),
+    path('dashes/comite/fechar-mes/', committee_views.dashesCommitteeMonthClose, name='dashesCommitteeMonthClose'),
     # Painéis-padrão animados (tiqueue/panel_views.py).
     path('dashes/vendas/', panel_views.dashesSalesPanel, name='dashesSalesPanel'),
     path('dashes/financeiro/', panel_views.dashesReceivablesPanel, name='dashesReceivablesPanel'),
